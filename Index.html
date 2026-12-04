@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<title>Breadcrumbs</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Breadcrumbs">
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#22211f; --mute:#77736b; --line:#e4e1da; --accent:#2f6f5e; --warm:#b5651d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1a19; --card:#262523; --ink:#eeebe6; --mute:#a29d94; --line:#3a3835; --accent:#6cc3a8; --warm:#e0a066; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:560px; margin:0 auto; padding:16px 16px 96px; }
+  h1 { font-size:22px; margin:8px 0 2px; } h2 { font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); margin:24px 0 8px; }
+  .sub { color:var(--mute); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin:8px 0; }
+  .row { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .name { font-weight:600; font-size:17px; } .name a { color:inherit; text-decoration:none; }
+  .chip { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mute); white-space:nowrap; }
+  .chip.active { color:var(--accent); border-color:var(--accent); } .chip.dormant { color:var(--warm); border-color:var(--warm); }
+  .meta { color:var(--mute); font-size:14px; margin-top:4px; overflow-wrap:anywhere; }
+  .next { margin-top:6px; font-size:15px; cursor:pointer; } .next.empty { color:var(--mute); font-style:italic; }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  button, select { font:inherit; font-size:14px; padding:8px 12px; min-height:40px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .win { margin:4px 0; } .win b { font-weight:600; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { flex:1; border:0; border-radius:0; background:none; padding:14px 0; min-height:52px; color:var(--mute); }
+  nav button[aria-current="page"] { color:var(--accent); font-weight:600; }
+  .empty-state { color:var(--mute); padding:12px 0; }
+  .busy { opacity:.5; pointer-events:none; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"><p class="sub">Loading…</p></main>
+<nav>
+  <button data-tab="today">Today</button>
+  <button data-tab="projects">Projects</button>
+  <button data-tab="new">New</button>
+</nav>
+<script>
+var K = '<?= k ?>', S = null, TAB = 'today';
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+
+function call(fn) {
+  var args = [].slice.call(arguments, 1);
+  document.getElementById('app').classList.add('busy');
+  var r = google.script.run.withSuccessHandler(function (s) { S = s; render(); })
+    .withFailureHandler(function (e) { alert('Something went wrong: ' + e.message); render(); });
+  r[fn].apply(r, [K].concat(args));
+}
+function act(action, key, arg) { call('act', action, key, arg == null ? '' : arg); }
+
+function ago(d) { return d == null || d > 9999 ? 'never' : d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; }
+
+function card(p, buttons) {
+  var b = {
+    focus: '<button data-a="focus">' + (p.focusDate === S.today ? 'Unpick' : 'Focus today') + '</button>',
+    park: '<button data-a="park">Park</button>',
+    revive: '<button class="primary" data-a="revive">Revive</button>',
+    keep: '<button class="primary" data-a="keep">Keep</button>',
+    ignore: '<button data-a="ignore">Ignore</button>',
+    rename: '<button data-a="rename">Rename</button>',
+    merge: S.projects.length ? '<select data-a="merge" aria-label="Merge into"><option value="">Merge into…</option>' +
+      S.projects.map(function (o) { return '<option value="' + esc(o.key) + '">' + esc(o.name) + '</option>'; }).join('') + '</select>' : ''
+  };
+  return '<div class="card" data-key="' + esc(p.key) + '">' +
+    '<div class="row"><span class="name">' + (p.link ? '<a href="' + esc(p.link) + '" target="_blank">' + esc(p.name) + '</a>' : esc(p.name)) + '</span>' +
+    '<span class="chip ' + esc(p.status) + '">' + esc(p.status) + ' · ' + ago(p.days) + '</span></div>' +
+    (p.leftOff ? '<div class="meta">Where you left off: ' + esc(p.leftOff) + '</div>' : '') +
+    (p.state === 'detected' ? '' : '<div class="next' + (p.nextStep ? '' : ' empty') + '" data-a="note" role="button" tabindex="0">' +
+      (p.nextStep ? 'Next: ' + esc(p.nextStep) : 'Add a tiny next step…') + '</div>') +
+    '<div class="btns">' + buttons.map(function (x) { return b[x]; }).join('') + '</div></div>';
+}
+
+function render() {
+  document.getElementById('app').classList.remove('busy');
+  document.querySelectorAll('nav button').forEach(function (n) {
+    n.setAttribute('aria-current', n.dataset.tab === TAB ? 'page' : 'false');
+    if (n.dataset.tab === 'new') n.textContent = 'New' + (S.detected.length ? ' (' + S.detected.length + ')' : '');
+  });
+  var h = '';
+  if (TAB === 'today') {
+    h += '<h1>Today</h1><div class="sub">Pick one. Start with five minutes.</div><h2>Focus</h2>';
+    h += S.focus.length ? S.focus.map(function (p) { return card(p, ['focus', 'park']); }).join('')
+      : '<div class="empty-state">Nothing active right now. Revive something below, or just start anything and it will show up here.</div>';
+    if (S.wins.length) h += '<h2>Done in the last 24 hours</h2><div class="card">' + S.wins.map(function (w) {
+      return '<div class="win">✓ <b>' + esc(w.name) + '</b>: ' + esc(w.details.join('; ')) + '</div>'; }).join('') + '</div>';
+    if (S.quiet.length) h += '<h2>Going quiet</h2><div class="sub">Revive it or park it. Both are fine.</div>' +
+      S.quiet.map(function (p) { return card(p, ['revive', 'park']); }).join('');
+  } else if (TAB === 'projects') {
+    h += '<h1>Projects</h1><div class="sub">Found automatically from what you work on.</div>';
+    [['active', 'Active'], ['cooling', 'Cooling off'], ['dormant', 'Dormant'], ['parked', 'Parked']].forEach(function (g) {
+      var list = S.projects.filter(function (p) { return p.status === g[0]; });
+      if (list.length) h += '<h2>' + g[1] + '</h2>' + list.map(function (p) {
+        return card(p, g[0] === 'parked' || g[0] === 'dormant' ? ['revive', 'rename'] : ['focus', 'park', 'rename']); }).join('');
+    });
+    if (!S.projects.length) h += '<div class="empty-state">No projects yet. Check the New tab.</div>';
+  } else {
+    h += '<h1>New</h1><div class="sub">Spotted in your activity. One tap each.</div>';
+    h += S.detected.length ? S.detected.map(function (p) { return card(p, ['keep', 'ignore', 'merge']); }).join('')
+      : '<div class="empty-state">Nothing new. Nice.</div>';
+  }
+  document.getElementById('app').innerHTML = h;
+}
+
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-tab]');
+  if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  var a = e.target.closest('[data-a]'), c = e.target.closest('[data-key]');
+  if (!a || !c || a.tagName === 'SELECT') return;
+  var key = c.dataset.key, p = S.projects.concat(S.detected).filter(function (x) { return x.key === key; })[0] || {};
+  if (a.dataset.a === 'note') { var n = prompt('Tiny next step (so future you knows where to start):', p.nextStep || ''); if (n !== null) act('note', key, n); }
+  else if (a.dataset.a === 'rename') { var r = prompt('Name:', p.name); if (r) act('rename', key, r); }
+  else act(a.dataset.a, key);
+});
+document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.matches('.next')) e.target.click(); });
+document.addEventListener('change', function (e) {
+  if (e.target.dataset.a === 'merge' && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
+});
+call('getState');
+</script>
+</body>
+</html>
