@@ -58,6 +58,7 @@ assert.strictEqual(rows(G, 'Projects').find(p => p.key === 'drive:fold1').lastTo
 
 // alert email: once, on the 3rd run in a row, not every hour; resets after it works
 assert.strictEqual(calls, 3);
+assert.strictEqual(JSON.parse(G.__props.STATUS).gmail.fails, 3, 'failure count lives in STATUS');
 assert.strictEqual(G.__sent.length, 1, 'one email after 3 runs');
 assert(/gmail/.test(G.__sent[0][1]) && /Gmail is down/.test(G.__sent[0][2]) && /setup\(\)/.test(G.__sent[0][2]), 'email says what and how to fix');
 assert(!/failed|overdue|streak/i.test(G.__sent[0][1] + G.__sent[0][2]), 'kind copy');
@@ -65,7 +66,8 @@ G.hourly(); G.hourly();
 assert.strictEqual(G.__sent.length, 1, 'no repeat emails');
 G.GmailApp = { search: () => [] };
 G.hourly();
-assert.strictEqual(G.__props.FAILS_gmail, undefined, 'counter resets on success');
+const gst = JSON.parse(G.__props.STATUS).gmail;
+assert(gst.ok && !gst.fails, 'counter resets on success (shared STATUS record)');
 assert(G.__props.LAST_RUN > start, 'LAST_RUN moves once every source worked');
 
 // time budget: out of time, no source is read and no cursor moves
