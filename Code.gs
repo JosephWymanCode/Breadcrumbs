@@ -1,7 +1,7 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'doneDate', 'stirred'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
@@ -215,9 +215,19 @@ function act(k, action, key, arg) {
     if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
+    if (action === 'finish') { p.state = 'done'; p.doneDate = today_(); p.stirred = ''; }
+    if (action === 'reopen') { p.state = 'kept'; p.doneDate = ''; p.stirred = ''; }
+    if (action === 'settle') p.stirred = '';
     writeProjects_(projects);
   });
   return getState(k);
+}
+
+// A project's last 10 activity rows, newest first. Reads the whole Activity sheet (getState only loads 2 days).
+function getTrail(k, key) {
+  check_(k);
+  var p = findByKey(readRows_('Projects', PROJ_COLS), key);
+  return p ? trailFor(p, readRows_('Activity', ACT_COLS), 10) : [];
 }
 
 // ---------- morning nudges ----------

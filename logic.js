@@ -1,6 +1,7 @@
 // Pure planner logic. Runs unchanged in Google Apps Script (as a global file) and in Node (`node logic.js` runs the self-test).
-// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link}
-//   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored'
+// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link, doneDate, stirred}
+//   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored' | 'done' (finished on doneDate)
+//   stirred: 'yes' when a done project gets new keyed activity, so we ask "back on it?" instead of silently reopening
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
 //   key unset -> only matched to existing projects by name/alias in `text` (Gmail, Calendar)
@@ -14,7 +15,7 @@ function daysSince(time, now) {
 }
 
 function statusFor(p, now) {
-  if (p.state === 'parked' || p.state === 'detected' || p.state === 'ignored') return p.state;
+  if (p.state === 'parked' || p.state === 'detected' || p.state === 'ignored' || p.state === 'done') return p.state;
   var d = daysSince(p.lastTouched, now);
   return d < ACTIVE_DAYS ? 'active' : d <= DORMANT_DAYS ? 'cooling' : 'dormant';
 }
@@ -65,6 +66,7 @@ function applyActivity(projects, a) {
   }
   if (p.state === 'ignored') return null;
   if (p.state === 'parked') p.state = 'kept'; // you worked on it, so it's back
+  if (p.state === 'done') p.stirred = 'yes'; // finished stays finished until you say otherwise
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
     p.leftOff = a.detail || p.leftOff;
@@ -99,6 +101,13 @@ function pickFocus(projects, now, today) {
   return out;
 }
 
+// Last n activity rows (newest first) for a project, counting merged aliases. Scans from the end and stops early.
+function trailFor(p, activity, n) {
+  var keys = [p.key].concat(aliasesOf(p)), out = [];
+  for (var i = activity.length - 1; i >= 0 && out.length < n; i--) if (keys.indexOf(activity[i].key) >= 0) out.push(activity[i]);
+  return out;
+}
+
 function decorate(p, now) {
   var o = {};
   for (var k in p) o[k] = p[k];
@@ -118,13 +127,16 @@ function buildView(projects, activity, now, today) {
     if (w.details.indexOf(a.detail) < 0 && w.details.length < 5) w.details.push(a.detail);
   });
   var d = function (p) { return decorate(p, now); };
+  var done = live.filter(function (p) { return p.state === 'done'; });
   return {
     today: today,
     focus: pickFocus(projects, now, today).map(d),
-    projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
+    projects: live.filter(function (p) { return p.state !== 'detected' && p.state !== 'done'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
     quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
-    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; })
+    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
+    finished: done.slice().sort(function (a, b) { return String(b.doneDate || '').localeCompare(String(a.doneDate || '')); }).map(d),
+    stirred: done.filter(function (p) { return p.stirred === 'yes'; }).map(d)
   };
 }
 
@@ -139,6 +151,8 @@ function digestText(v, url) {
     L.push('', 'DONE IN THE LAST 24 HOURS');
     v.wins.forEach(function (w) { L.push('  ✓ ' + w.name + ': ' + w.details.join('; ')); });
   }
+  var fin = (v.finished || []).filter(function (p) { return p.doneDate && (+new Date(v.today) - +new Date(p.doneDate)) / DAY_MS < 7; });
+  if (fin.length) L.push('', 'FINISHED THIS WEEK', '  ★ ' + fin.map(function (p) { return p.name; }).join(', '));
   if (v.quiet.length) {
     L.push('', 'GOING QUIET (revive or park, no guilt either way)');
     v.quiet.slice(0, 5).forEach(function (p) {
@@ -201,8 +215,28 @@ function selfTest() {
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
+  assert(digestText(v, 'u').text.indexOf('FINISHED') < 0, 'no finished line when nothing finished');
+
+  // finishing: done leaves focus/quiet/projects, shows in finished (newest first), Gmail/Calendar never touch it
+  var F = [{ key: 'gh:f', name: 'fin', aliases: 'pc:f', state: 'done', doneDate: '2026-12-02', lastTouched: ago(1), focusDate: '2026-12-04' },
+           { key: 'gh:g', name: 'old', aliases: '', state: 'done', doneDate: '2026-11-01', lastTouched: ago(40) },
+           { key: 'gh:h', name: 'live', aliases: '', state: 'kept', lastTouched: ago(1) }];
+  assert(statusFor(F[0], now) === 'done', 'status done');
+  assert(pickFocus(F, now, '2026-12-04').length === 1, 'done never in focus, even pinned');
+  var vf = buildView(F, [], now, '2026-12-04');
+  assert(vf.focus.length === 1 && vf.quiet.length === 0 && vf.projects.length === 1, 'done out of focus, quiet, projects');
+  assert(vf.finished.map(function (p) { return p.name; }).join() === 'fin,old' && vf.stirred.length === 0, 'finished newest first');
+  assert(matchProject('notes on fin and old', F) === null, 'gmail/calendar never match done');
+  var dt = digestText(vf, '').text;
+  assert(dt.indexOf('FINISHED THIS WEEK') >= 0 && dt.indexOf('fin') >= 0 && dt.indexOf('old') < 0, 'digest lists only this week\'s finishes');
+  var fp = applyActivity(F, { time: ago(0), source: 'pc', key: 'pc:f', name: 'fin', detail: 'edited x' });
+  assert(fp === F[0] && fp.state === 'done' && fp.stirred === 'yes' && fp.leftOff === 'edited x', 'activity on done stirs it but keeps it done');
+  var vs = buildView(F, [], now, '2026-12-04');
+  assert(vs.stirred.length === 1 && vs.stirred[0].key === 'gh:f' && vs.focus.length === 1, 'stirred listed, still not in focus');
+  var T = [{ key: 'gh:f', detail: '1' }, { key: 'x', detail: 'no' }, { key: 'pc:f', detail: '2' }, { key: 'gh:f', detail: '3' }];
+  assert(trailFor(F[0], T, 2).map(function (a) { return a.detail; }).join() === '3,2', 'trail newest first, aliases count, capped');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, trailFor: trailFor, selfTest: selfTest };
