@@ -32,9 +32,9 @@ function serverAct(k, action, key, arg) { // same rules as act() in Code.gs (own
 }
 window.google = { script: { run: (function () {
   var ok, o = { withSuccessHandler: function (f) { ok = f; return o; }, withFailureHandler: function () { return o; },
-    getState: function () { setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, { energy: E })); }, 300); },
-    setEnergy: function (k, l) { E = l; setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, { energy: E })); }, 300); },
-    act: function () { serverAct.apply(null, arguments); setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, { energy: E })); }, 350); } };
+    getState: function () { setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 300); },
+    setEnergy: function (k, l) { E = l; setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 300); },
+    act: function () { serverAct.apply(null, arguments); setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 350); } };
   return o; })() } };
 `;
 const tapCss = `<style>

@@ -62,4 +62,15 @@ const text = G.__sent[0][2];
 assert(!/GOING QUIET/.test(text), 'no snoozed projects in the digest');
 assert(!G.__events.some(e => /Guitar/.test(e.title)), 'no calendar block for a not-today project');
 
+// done projects ignore not today and snooze
+G.act(K, 'finish', 'drive:taxes');
+G.act(K, 'skip', 'drive:taxes');
+G.act(K, 'snooze', 'drive:taxes', '3');
+assert(!proj('drive:taxes').skipDate && !proj('drive:taxes').snoozeUntil, 'done project is not set aside');
+
+// everything set aside: a cleared deck, said kindly
+G.act(K, 'skip', 'gh:breadcrumbs');
+s = G.getState(K);
+assert(!s.focus.length && s.cleared, 'cleared deck: ' + names(s));
+
 console.log('flexday ok');

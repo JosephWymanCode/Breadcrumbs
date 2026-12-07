@@ -45,6 +45,13 @@ run('flexday', async ({ page, shot, state }) => {
   await page.locator('.focus', { hasText: 'Taxes 2026' }).locator('.pop [data-a=skip]').click();
   await page.waitForFunction(() => document.querySelectorAll('.focus').length === 2);
 
+  // set everything aside: Today says the deck is cleared, kindly
+  await page.locator('.focus').first().locator('.row [data-a=skip]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.focus').length === 1);
+  await page.locator('.focus').first().locator('.row [data-a=skip]').click();
+  await page.waitForSelector('text=You\'ve cleared the deck for today.');
+  await shot('cleared');
+
   // snooze 1 week on a quiet project (Projects tab): leaves Going quiet, label on the row
   assert.strictEqual(await page.locator('.list .item', { hasText: 'Photo book' }).count(), 1);
   await page.locator('nav [data-tab=projects]').click();
