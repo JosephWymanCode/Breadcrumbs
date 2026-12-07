@@ -112,6 +112,21 @@
   select.attach { flex:1; min-width:0; max-width:100%; min-height:36px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
   select.merge { width:100%; margin-top:10px; min-height:40px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
 
+  /* breadcrumb trail */
+  .trail { list-style:none; margin:14px 0 0; padding:0 0 0 14px; border-left:2px dotted var(--line); font-size:13px; color:var(--mute); }
+  .trail li { position:relative; margin:6px 0; overflow-wrap:anywhere; }
+  .trail li::before { content:""; position:absolute; left:-19px; top:6px; width:8px; height:8px; border-radius:50%; background:var(--amber); opacity:.55; }
+  .trail .age { display:inline-block; min-width:36px; color:var(--mute); }
+  .trail a { color:var(--amber-ink); }
+
+  /* finished */
+  details.fin > summary { list-style:none; cursor:pointer; }
+  details.fin > summary::-webkit-details-marker { display:none; }
+  details.fin[open] .chev { transform:rotate(90deg); }
+  .s-done { background:var(--sage); }
+  .spark { position:fixed; z-index:30; width:7px; height:7px; margin:-3.5px; border-radius:50%; pointer-events:none; animation:spark 1.2s cubic-bezier(.2,.7,.3,1) forwards; }
+  @keyframes spark { 60% { opacity:1; } to { transform:translate(var(--x), var(--y)) scale(.4); opacity:0; } }
+
   .blank { text-align:center; color:var(--mute); padding:36px 20px; }
   .blank .big { font-size:32px; display:block; margin-bottom:8px; }
 
@@ -199,8 +214,10 @@ var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, f
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
   revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved', 'step-done': 'Nice. On to the next one.',
-  project: 'It\'s a project now', attach: 'Added as a step', done: 'Cleared' };
+  project: 'It\'s a project now', attach: 'Added as a step', done: 'Cleared',
+  finish: 'Finished! That\'s a real one.', reopen: 'Reopened. Welcome back.', settle: 'Still done. Nice.' };
 var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
+var TRAIL = {}; // key -> activity rows, cleared on every render
 
 function toast(msg) {
   var t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -261,7 +278,7 @@ function focusCard(p, i) {
   var pinned = p.focusDate === S.today;
   return '<article class="card focus" data-key="' + esc(p.key) + '"><div class="top"><span class="num">' + (i + 1) + '</span>' +
     '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
-    menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['park', 'Park it'], ['rename', 'Rename']]) + '</div>' +
+    menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['park', 'Park it'], ['rename', 'Rename'], ['finish', 'Mark finished ✓']]) + '</div>' +
     left(p) + next(p) + '</article>';
 }
 
@@ -274,18 +291,59 @@ function projRow(p) {
     (resting ? '<button class="btn sm primary" data-a="revive">Revive</button>'
       : '<button class="btn sm" data-a="focus">' + (p.focusDate === S.today ? 'Unpin' : 'Pin for today') + '</button><button class="txt" data-a="park">Park</button>') +
     (p.link ? '<a class="txt" href="' + esc(p.link) + '" target="_blank" rel="noopener" style="line-height:36px">Open ↗</a>' : '') +
-    '<button class="txt" data-edit="rename">Rename</button></div></div></details>';
+    '<button class="txt" data-edit="rename">Rename</button><button class="txt" data-a="finish">Mark finished ✓</button></div>' +
+    '<ol class="trail" aria-label="Recent activity"></ol></div></details>';
+}
+
+function ago(t) {
+  var m = Math.floor((Date.now() - new Date(t)) / 6e4);
+  return m < 60 ? Math.max(m, 1) + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : age(Math.floor(m / 1440));
+}
+function fillTrail(ol, rows) {
+  ol.innerHTML = rows.length ? rows.map(function (a) {
+    return '<li><span class="age">' + esc(ago(a.time)) + '</span> ' + esc(a.detail) +
+      (a.link ? ' <a href="' + esc(a.link) + '" target="_blank" rel="noopener" aria-label="Open">↗</a>' : '') + '</li>';
+  }).join('') : '<li>No breadcrumbs yet.</li>';
+}
+// Lazy: fetched when a row opens, cached until the next render.
+function loadTrail(d) {
+  var key = d.dataset.key, ol = d.querySelector('.trail');
+  if (!ol) return;
+  if (TRAIL[key]) return fillTrail(ol, TRAIL[key]);
+  ol.innerHTML = '<li>Gathering crumbs…</li>';
+  var cur = function () { return document.querySelector('details.proj[data-key="' + CSS.escape(key) + '"] .trail'); };
+  google.script.run.withSuccessHandler(function (rows) {
+    TRAIL[key] = rows;
+    var o = cur(); if (o) fillTrail(o, rows);
+  }).withFailureHandler(function () { var o = cur(); if (o) o.innerHTML = '<li>Couldn\'t load the trail.</li>'; }).getTrail(K, key);
+}
+function burst(el) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  for (var i = 0; i < 16; i++) {
+    var s = document.createElement('i'), a = i / 16 * 2 * Math.PI + Math.random() * .4, d = 36 + Math.random() * 44;
+    s.className = 'spark';
+    s.style.cssText = 'left:' + x + 'px;top:' + y + 'px;background:var(--' + (i % 2 ? 'amber' : 'sage') + ');--x:' + Math.cos(a) * d + 'px;--y:' + Math.sin(a) * d + 'px';
+    document.body.appendChild(s); setTimeout(s.remove.bind(s), 1200);
+  }
+}
+function dayLabel(ymd) {
+  var p = String(ymd).split('-');
+  return p.length === 3 ? new Date(+p[0], p[1] - 1, +p[2]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 }
 
 function render() {
   var open = [].map.call(document.querySelectorAll('details.proj[open]'), function (d) { return d.dataset.key; });
+  var finOpen = !!document.querySelector('details.fin[open]');
+  TRAIL = {};
   var doneOpen = [].map.call(document.querySelectorAll('details.proj[open] .donel[open]'), function (d) { return d.closest('[data-key]').dataset.key; });
   var draft = ADDING && document.querySelector('input.inline') ? document.querySelector('input.inline').value : ''; // typed while the last add saved
   $('#app').classList.remove('busy');
   document.querySelectorAll('nav button').forEach(function (b) {
     b.setAttribute('aria-current', b.dataset.tab === TAB ? 'page' : 'false');
     var old = b.querySelector('.badge'); if (old) old.remove();
-    if (b.dataset.tab === 'new' && S.detected.length) b.insertAdjacentHTML('beforeend', '<span class="badge" aria-label="' + S.detected.length + ' new">' + S.detected.length + '</span>');
+    var n = S.detected.length + S.stirred.length;
+    if (b.dataset.tab === 'new' && n) b.insertAdjacentHTML('beforeend', '<span class="badge" aria-label="' + n + ' new">' + n + '</span>');
   });
   var h = '', hr = new Date().getHours();
   var date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -315,15 +373,25 @@ function render() {
       if (list.length) h += section(g[1], list.length) + '<div class="list">' + list.map(projRow).join('') + '</div>';
     });
     if (!S.projects.length) h += empty('🧭', 'No projects yet.<br>Check the New tab.');
+    if (S.finished.length) h += '<details class="fin"' + (finOpen ? ' open' : '') + '><summary>' + section('Finished ✓', S.finished.length).replace('</h2>',
+      '<svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></h2>') +
+      '</summary><div class="list">' + S.finished.map(function (p) {
+        return '<div class="item" data-key="' + esc(p.key) + '"><span class="dot s-done"></span><span class="name">' + esc(p.name) + '</span>' +
+          '<span class="age">' + esc(dayLabel(p.doneDate)) + '</span><button class="btn sm" data-a="reopen">Reopen</button></div>';
+      }).join('') + '</div></details>';
   } else {
     h += '<div class="date">Spotted in your activity</div><h1>New</h1><p class="lede">Keep what matters. One tap each.</p>';
+    h += S.stirred.map(function (p) {
+      return '<article class="card" data-key="' + esc(p.key) + '"><h3 class="name">Back on it? ' + esc(p.name) + ' had new activity</h3>' + left(p) +
+        '<div class="actions"><button class="btn primary" data-a="reopen">Reopen</button><button class="btn" data-a="settle">Still done</button></div></article>';
+    }).join('');
     h += S.detected.length ? S.detected.map(function (p) {
       return '<article class="card" data-key="' + esc(p.key) + '"><h3 class="name">' + title(p) + '</h3>' + meta(p) + left(p) +
         '<div class="actions"><button class="btn primary" data-a="keep">Keep</button><button class="btn" data-a="ignore">Ignore</button></div>' +
         (S.projects.length ? '<select class="merge" aria-label="Same project as"><option value="">It\'s the same project as…</option>' +
           S.projects.map(function (o) { return '<option value="' + esc(o.key) + '">' + esc(o.name) + '</option>'; }).join('') + '</select>' : '') +
         '</article>';
-    }).join('') : empty('✨', 'All caught up.<br>New projects appear here when you start them.');
+    }).join('') : S.stirred.length ? '' : empty('✨', 'All caught up.<br>New projects appear here when you start them.');
     h += '<button class="txt" id="addproj">+ Add a project yourself</button>';
   }
   $('#app').innerHTML = h;
@@ -412,8 +480,9 @@ document.addEventListener('click', function (e) {
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
-  if (a) { e.preventDefault(); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg, a.dataset.msg); }
+  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg, a.dataset.msg); }
 });
+document.addEventListener('toggle', function (e) { if (e.target.matches('details.proj') && e.target.open) loadTrail(e.target); }, true);
 document.addEventListener('change', function (e) {
   if (e.target.classList.contains('attach') && e.target.value) inboxAct(e.target.closest('[data-id]').dataset.id, 'attach', e.target.value);
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
