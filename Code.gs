@@ -1,8 +1,9 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'goal'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
+var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
@@ -18,7 +19,7 @@ function setup() {
     ss.insertSheet('Activity');
     props.setProperty('SHEET_ID', ss.getId());
   }
-  [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
+  [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
   if (!props.getProperty('FOCUS_TIMES')) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00');
@@ -200,7 +201,34 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_(), readRows_('Goals', GOAL_COLS));
+}
+
+// add: arg = name or {name, why, emoji}. rename/why/emoji: arg = new value. delete: also unlinks its projects.
+function goalAct(k, action, id, arg) {
+  check_(k);
+  withLock_(function () {
+    var goals = readRows_('Goals', GOAL_COLS), g = goals.filter(function (x) { return x.id === id; })[0];
+    var o = arg && typeof arg === 'object' ? arg : { name: arg }, s = String(o.name == null ? '' : o.name).trim();
+    if (action === 'add') {
+      var name = String(o.name || '').trim().slice(0, 60);
+      if (name) appendRows_('Goals', GOAL_COLS, [{ id: Utilities.getUuid().slice(0, 8), name: name, why: String(o.why || '').trim().slice(0, 200),
+        emoji: goalEmoji(o.emoji), created: new Date().toISOString() }]);
+      return;
+    }
+    if (!g) return;
+    if (action === 'rename' && s) g.name = s.slice(0, 60);
+    if (action === 'why') g.why = s.slice(0, 200);
+    if (action === 'emoji') g.emoji = goalEmoji(s);
+    if (action === 'delete') {
+      goals.splice(goals.indexOf(g), 1);
+      var projects = readRows_('Projects', PROJ_COLS);
+      projects.forEach(function (p) { if (p.goal === id) p.goal = ''; });
+      writeProjects_(projects);
+    }
+    writeRows_('Goals', GOAL_COLS, goals);
+  });
+  return getState(k);
 }
 
 function act(k, action, key, arg) {
@@ -215,6 +243,7 @@ function act(k, action, key, arg) {
     if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
+    if (action === 'goal' && (!arg || readRows_('Goals', GOAL_COLS).some(function (g) { return g.id === arg; }))) p.goal = arg ? String(arg) : '';
     writeProjects_(projects);
   });
   return getState(k);

@@ -82,6 +82,7 @@ function mergeInto(projects, fromKey, intoKey) {
     into.lastTouched = from.lastTouched; into.leftOff = from.leftOff; into.link = from.link || into.link;
   }
   if (into.state === 'detected') into.state = 'kept';
+  into.goal = into.goal || from.goal || '';
   projects.splice(projects.indexOf(from), 1);
   return true;
 }
@@ -107,7 +108,28 @@ function decorate(p, now) {
   return o;
 }
 
-function buildView(projects, activity, now, today) {
+// Goals give projects a "why". Their state is gentle on purpose: nothing here ever reads as failing.
+var GOAL_MOVING_DAYS = 7, GOAL_RESTING_DAYS = 30;
+function goalsView(goals, projects, now) {
+  return (goals || []).map(function (g) {
+    var ps = projects.filter(function (p) { return p.goal && p.goal === g.id && (p.state === 'kept' || p.state === 'parked'); }).sort(byRecent);
+    var d = ps.length ? Math.max(0, daysSince(ps[0].lastTouched, now)) : Infinity, o = {}; // clock skew can give a future time
+    for (var k in g) o[k] = g[k];
+    o.projects = ps.map(function (p) { return decorate(p, now); });
+    o.lastMoved = ps.length ? ps[0].lastTouched : '';
+    o.days = d;
+    o.state = d <= GOAL_MOVING_DAYS ? 'moving' : d <= GOAL_RESTING_DAYS ? 'resting' : 'waiting';
+    return o;
+  });
+}
+
+// One grapheme (an emoji with its skin tone / ZWJ parts / flag pair), or the default seedling.
+function goalEmoji(s) {
+  var m = String(s || '').trim().match(/^(?:\p{RI}{2}|.[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:‍.[\p{M}\p{Emoji_Modifier}]*)*)/u);
+  return m && /\p{Extended_Pictographic}|\p{RI}/u.test(m[0]) ? m[0] : '🌱';
+}
+
+function buildView(projects, activity, now, today, goals) {
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -124,7 +146,8 @@ function buildView(projects, activity, now, today) {
     projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
     quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
-    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; })
+    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
+    goals: goalsView(goals, projects, now)
   };
 }
 
@@ -145,6 +168,8 @@ function digestText(v, url) {
       L.push('  • ' + p.name + ': ' + p.days + ' days' + (p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
     });
   }
+  var waiting = (v.goals || []).filter(function (g) { return g.state === 'waiting' && g.projects.some(function (p) { return p.state === 'kept'; }); })[0];
+  if (waiting) L.push('', 'A goal that\'s been resting: ' + waiting.emoji + ' ' + waiting.name);
   if (v.detected.length) L.push('', v.detected.length + ' new project(s) detected. Keep or ignore them in the app.');
   if (url) L.push('', url);
   return {
@@ -201,8 +226,23 @@ function selfTest() {
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
+
+  var G = [{ id: 'g1', name: 'Make music', emoji: '🎸' }, { id: 'g2', name: 'Home', emoji: '🏡' }, { id: 'g3', name: 'Someday', emoji: '🌱' }];
+  var GP = [{ key: 'm1', name: 'm1', state: 'kept', goal: 'g1', lastTouched: ago(40) }, { key: 'm2', name: 'm2', state: 'kept', goal: 'g1', lastTouched: ago(2) },
+            { key: 'h1', name: 'h1', state: 'kept', goal: 'g2', lastTouched: ago(20) }, { key: 'x', name: 'x', state: 'ignored', goal: 'g3', lastTouched: ago(0) }];
+  var gv = goalsView(G, GP, now);
+  assert(gv[0].state === 'moving' && gv[0].days === 2 && gv[0].projects.length === 2 && gv[0].projects[0].key === 'm2', 'goal moving, newest project first');
+  assert(gv[1].state === 'resting' && gv[2].state === 'waiting' && gv[2].projects.length === 0, 'resting <=30d; ignored projects do not count, no projects = waiting');
+  GP[1].lastTouched = ago(31);
+  assert(goalsView(G, GP, now)[0].state === 'waiting', 'waiting > 30d');
+  assert(buildView(GP, [], now, '2026-12-04').goals.length === 0, 'goals optional in buildView');
+  var dg = buildView(GP, [], now, '2026-12-04', G);
+  assert(digestText(dg).text.indexOf('A goal that\'s been resting: 🎸 Make music') >= 0, 'digest names a waiting goal with kept projects');
+  assert(digestText(dg).text.indexOf('Someday') < 0, 'goal with no projects is not mentioned');
+  assert(goalEmoji('🎸 music') === '🎸' && goalEmoji('👩🏽‍💻x') === '👩🏽‍💻' && goalEmoji('🇺🇸🇨🇦') === '🇺🇸' && goalEmoji(' ') === '🌱' && goalEmoji('music') === '🌱' &&
+    goalEmoji('🏴󠁧󠁢󠁥󠁮󠁧󠁿') === '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'goalEmoji keeps one emoji grapheme');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
