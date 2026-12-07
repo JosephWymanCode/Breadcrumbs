@@ -104,10 +104,13 @@ $('go').onclick = function () {
     .firstRunSetup();
 };
 $('copy').onclick = function () {
-  var i = $('link'), b = $('copy'), done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 2000); };
+  var i = $('link'), b = $('copy'), say = function (t) { b.textContent = t; setTimeout(function () { b.textContent = 'Copy link'; }, 3000); };
   i.select();
-  if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(done, function () { document.execCommand('copy'); done(); });
-  else { document.execCommand('copy'); done(); }
+  var copied = false;
+  try { copied = document.execCommand('copy'); } catch (x) {} // inside the click, so it usually works in the Apps Script frame
+  if (copied) return say('Copied');
+  if (navigator.clipboard) navigator.clipboard.writeText(i.value).then(function () { say('Copied'); }, function () { i.select(); say('Press Ctrl/Cmd+C'); });
+  else say('Press Ctrl/Cmd+C');
 };
 </script>
 </body>

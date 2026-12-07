@@ -20,6 +20,8 @@ umask 077 # the config holds your secret
     case "$r" in "~"*) r=$HOME${r#\~} ;; esac
     [ -n "$r" ] || continue
     [ -d "$r" ] || echo "Folder not found (will be skipped until it exists): $r" >&2
+    case "$(uname):$r" in Darwin:"$HOME"/Documents*|Darwin:"$HOME"/Desktop*|Darwin:"$HOME"/Downloads*)
+      echo "Note: macOS hides $r from background jobs until you allow it: System Settings > Privacy & Security > Full Disk Access > +, press Cmd+Shift+G, type /bin/sh, then Open." >&2 ;; esac
     echo "root=$r"
   done
 } > "$DIR/config"

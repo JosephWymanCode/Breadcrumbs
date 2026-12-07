@@ -45,8 +45,8 @@ http.createServer((req, res) => {
       }
       if (url.pathname === '/dev/reset') { reset(); return send(res, 200, 'text/plain', 'ok'); }
       if (url.pathname === '/dev/state') {
-        const ss = G.SpreadsheetApp.openById(G.__props.SHEET_ID), out = {};
-        ss.getSheets().forEach(s => { out[s.name] = rows(G, s.name); });
+        const out = {};
+        if (G.__props.SHEET_ID) G.SpreadsheetApp.openById(G.__props.SHEET_ID).getSheets().forEach(s => { out[s.name] = rows(G, s.name); }); // FRESH: no sheet yet
         out.props = G.__props; out.sent = G.__sent; out.fetched = G.__fetched.map(f => f.url); out.events = G.__events;
         return send(res, 200, 'application/json', JSON.stringify(out));
       }

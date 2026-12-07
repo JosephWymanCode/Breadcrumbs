@@ -19,11 +19,11 @@ function setup() {
     props.setProperty('SHEET_ID', ss.getId());
   }
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
-  if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
   if (props.getProperty('FOCUS_TIMES') === null) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00'); // '' = the user cleared them
   if (!props.getProperty('LAST_RUN')) props.setProperty('LAST_RUN', new Date(Date.now() - 14 * DAY_MS).toISOString()); // backfill 2 weeks
   installTriggers_();
+  if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid()); // last: a SECRET means setup finished (see firstRunSetup)
   Logger.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
   Logger.log('SECRET: ' + prop_('SECRET'));
   Logger.log('ntfy topic (subscribe in the iPhone app): ' + prop_('NTFY_TOPIC'));
@@ -251,7 +251,7 @@ function doPost(e) {
 // ---------- web app ----------
 // shortcut: the secret in the URL is the only lock on the page (needed because the PC agent posts anonymously); move to real auth for multi-user.
 function doGet(e) {
-  if (!prop_('SHEET_ID')) return HtmlService.createHtmlOutputFromFile('Setup').setTitle('Set up Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  if (!prop_('SECRET')) return HtmlService.createHtmlOutputFromFile('Setup').setTitle('Set up Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   if ((e.parameter || {}).k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
   var t = HtmlService.createTemplateFromFile('Index');
   t.k = prop_('SECRET');
@@ -261,7 +261,7 @@ function doGet(e) {
 // The one page call without k: the first visitor of a brand-new deployment is the owner, because only the owner knows the URL at that point.
 function firstRunSetup() {
   return withLock_(function () {
-    if (prop_('SHEET_ID')) throw new Error('already set up');
+    if (prop_('SECRET')) throw new Error('already set up'); // a half-finished setup (no SECRET yet) can be retried
     setup();
     return { link: appUrl_(), topic: prop_('NTFY_TOPIC') };
   });

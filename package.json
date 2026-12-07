@@ -6,7 +6,7 @@
     "test": "node logic.js && node dev/run-all.js tests",
     "dev": "node dev/serve.js",
     "e2e": "node dev/run-all.js e2e",
-    "deploy": "npx -y @google/clasp push"
+    "deploy": "npx -y @google/clasp@3.4.1 push"
   },
   "devDependencies": {
     "playwright": "1.49.1"

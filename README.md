@@ -21,12 +21,12 @@ You need a Google account and a computer (not a phone) for this part. You don't 
 7. **Add the settings file.** Click the gear (**Project Settings**) on the left, tick **Show "appsscript.json" manifest file in editor**, and pick your **Time zone** on the same page. Go back to the editor (**< >** on the left), open `appsscript.json`, and replace its contents with ours. Then click the **Save** (disk) icon.
 8. **Deploy.** Click the blue **Deploy** button → **New deployment**. Click the gear next to **Select type** and pick **Web app**. Set **Execute as: Me** and **Who has access: Anyone**. Click **Deploy**.
 9. **Allow it.** Google asks for permission. Click **Authorize access** and pick your account. You'll see **"Google hasn't verified this app"**. That's expected: this is your own script, not an app from a company, so Google has never reviewed it. Click **Advanced**, then **Go to Breadcrumbs (unsafe)**, then **Allow**. (It needs to read your Drive, Gmail, Calendar and so on to do its job. See [what it reads](docs/privacy.md).)
-10. **Open it.** Copy the **Web app** URL (it ends in `/exec`), click **Done**, and open that URL in a new tab.
+10. **Open it.** Copy the **Web app** URL (it ends in `/exec`), click **Done**, and open that URL in a new tab. Do this straight away, before sharing that URL with anyone: whoever opens it first gets to set it up.
 11. **Press "Set up Breadcrumbs".** It makes your Sheet and shows your **personal link**. Bookmark it, or copy it somewhere safe. That's the link you'll use from now on, and it's private: anyone with it can see your projects.
 
 That's it. The setup page also shows how to put Breadcrumbs on your phone's home screen. Your first projects appear within the hour, and the first morning nudge comes at 7am.
 
-**If you use Node and git:** instead of steps 3–7, copy `.clasp.json.example` to `.clasp.json`, put in your script ID (Project Settings → **Script ID**), run `npx @google/clasp login` once, then `npm run deploy`. It pushes only the app files. Then carry on from step 8.
+**If you use Node and git:** instead of steps 3–7, copy `.clasp.json.example` to `.clasp.json`, put in your script ID (Project Settings → **Script ID**), run `npx @google/clasp@3.4.1 login` once, then `npm run deploy`. It pushes only the app files. Then carry on from step 8.
 
 ### Optional extras
 

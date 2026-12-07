@@ -12,7 +12,7 @@ Only titles, names and times. It never reads the inside of your files or emails.
 | Google Drive | Names and last-changed times of files you own, and the name of the folder they're in |
 | Gmail | Subjects of emails **you sent**. Never the body, never your inbox |
 | Google Calendar | Titles and descriptions of past events on your main calendar |
-| Your computer (only if you install the folder agent) | Names of the folders you chose to watch, and the name of the most recently changed file in each |
+| Your computer (only if you install the folder agent) | The name of each project folder inside the folders you chose, and the path (inside that project folder) of its most recently changed file, like `drafts/chapter-2.docx` |
 
 Emails and calendar events only count toward projects you already kept, and only when the project's name is in the subject or title. They never create projects on their own.
 

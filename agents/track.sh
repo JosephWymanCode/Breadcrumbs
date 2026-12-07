@@ -13,14 +13,14 @@ secret=$(sed -n 's/^secret=//p' "$CFG" | head -n 1)
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }                      # GNU, then BSD/macOS
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
-json() { printf '%s' "$1" | tr '\t\r\n' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+json() { printf '%s' "$1" | tr '\t\r\n' '   ' | tr -d '\001-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 # Changed files in project $1, skipping build/dependency folders. "$1/." so a project itself named "build" is not skipped.
 changed() {
   if [ -f "$STATE" ]; then set -- "$1" -newer "$STATE"; else set -- "$1" -mtime -14; fi # first run looks back 2 weeks
   p=$1; shift
   find "$p/." \( -name node_modules -o -name .git -o -name .venv -o -name venv -o -name __pycache__ -o -name bin -o -name obj \
-    -o -name dist -o -name build -o -name .next -o -name .cache \) -prune -o -type f "$@" -print 2>/dev/null
+    -o -name dist -o -name build -o -name .next -o -name .cache \) -prune -o -type f "$@" -print # errors (e.g. macOS blocking a folder) go to error.log
 }
 
 # Marked before scanning, so a file saved during the run is picked up next time.

@@ -17,6 +17,15 @@ assert.strictEqual(G.doGet({ parameter: {} }).getContent(), 'Not found', 'after 
 assert.strictEqual(G.doGet({ parameter: { k: 'nope' } }).getContent(), 'Not found', 'after setup, wrong k = Not found');
 assert(/<title>Breadcrumbs/.test(G.doGet({ parameter: { k: G.__props.SECRET } }).getContent()), 'right k = the app');
 
+// a setup that failed halfway (sheet made, no SECRET yet) still shows the page and can be retried
+const F = load();
+const real = F.installTriggers_; F.installTriggers_ = () => { throw new Error('trigger quota'); };
+assert.throws(() => F.firstRunSetup(), /trigger quota/);
+assert(F.__props.SHEET_ID && !F.__props.SECRET, 'half-finished');
+assert(/firstRunSetup/.test(F.doGet({ parameter: {} }).getContent()), 'setup page still shown');
+F.installTriggers_ = real;
+assert(/\?k=/.test(F.firstRunSetup().link), 'retry finishes setup');
+
 // setup() from the editor still works, and the page then refuses
 const H = load(); H.setup();
 assert.throws(() => H.firstRunSetup(), /already set up/);

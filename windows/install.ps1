@@ -5,7 +5,7 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'track.ps1') $dir -Force
 
 $url = (Read-Host 'Web app URL (ends in /exec, leave off ?k=...)').Trim()
-$secret = (Read-Host 'SECRET (from the setup() log)').Trim()
+$secret = (Read-Host 'Secret (in Breadcrumbs: gear, then PC agent)').Trim()
 $roots = (Read-Host 'Project folders to watch, comma-separated (e.g. C:\Users\you\Projects, C:\Users\you\Documents\Writing)') -split ',' |
   ForEach-Object { $_.Trim() } | Where-Object { $_ }
 foreach ($r in $roots) { if (-not (Test-Path -LiteralPath $r)) { Write-Warning "Folder not found: $r" } }
