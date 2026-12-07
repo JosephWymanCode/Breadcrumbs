@@ -8,7 +8,10 @@ const { load, seeded, rows } = require('./gas');
 const PORT = +process.env.PORT || 8787;
 const SEED = process.env.SEED || path.join(__dirname, 'seed.json');
 let G;
-const reset = () => { G = process.env.FRESH ? load({ tz: process.env.TZ_NAME }) : seeded(SEED, { tz: process.env.TZ_NAME }); };
+const reset = () => {
+  G = process.env.FRESH ? load({ tz: process.env.TZ_NAME }) : seeded(SEED, { tz: process.env.TZ_NAME });
+  if (process.env.EVENING_TIME) G.__props.EVENING_TIME = process.env.EVENING_TIME; // e2e: 'off' so the evening plan card doesn't depend on the clock
+};
 reset();
 
 const shim = `<script>
@@ -55,7 +58,7 @@ http.createServer((req, res) => {
       }
       if (url.pathname === '/exec' && req.method === 'POST') {
         const out = G.doPost({ postData: { contents: body } });
-        return send(res, 200, 'text/plain', out.getContent());
+        return send(res, 200, out.mime === 'JSON' ? 'application/json' : 'text/plain', out.getContent());
       }
       if (url.pathname === '/' || url.pathname === '/exec') {
         const params = Object.fromEntries(url.searchParams);

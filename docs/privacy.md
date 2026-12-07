@@ -22,14 +22,14 @@ In one Google Sheet called **Breadcrumbs** in your own Google Drive. You can ope
 
 ## What leaves Google
 
-- **ntfy push (optional, only if you subscribe):** each morning, a short line like *"Focus: Taxes, Website. Going quiet: Guitar"* is sent to [ntfy.sh](https://ntfy.sh), along with your personal link so that tapping the notification opens the app. ntfy.sh is a free public service; anyone who knows your topic name can read those pushes, which is why the topic is a long random name. Don't share it.
+- **ntfy push (optional, only if you subscribe):** in the morning (and in the evening, if that's on), a short line like *"Focus: Taxes, Website. Going quiet: Guitar"* is sent to [ntfy.sh](https://ntfy.sh). The push text contains project names only. No link to your data is sent: tapping a push opens a page that just says to use your Home Screen icon. ntfy.sh is a free public service, and anyone who knows your topic name can read those pushes, which is why the topic is a long random name. Don't share it.
 - **GitHub (optional):** if you add a GitHub token, the script asks GitHub for your recent activity. That request goes from Google to GitHub and carries your token.
 
 Nothing else leaves your Google account. The morning email goes from you to you through Gmail. The folder agent on your computer sends folder and file names only to your own copy of Breadcrumbs.
 
 ## Who can open the app
 
-Anyone with your **personal link** (the one ending in `?k=...`). Without the right key, the app just says "Not found". Treat the link like a password. If it leaks, open the script, go to **Project Settings → Script Properties**, change `SECRET` to any new long random text, and use the new link.
+Anyone with your **personal link** (the one ending in `?k=...`). Without the right key, the app shows no data at all. Treat the link like a password. If it leaks, open the script editor, choose `rotateSecret` in the function menu, click **Run**, and use the new link from the log.
 
 ## How to delete everything
 

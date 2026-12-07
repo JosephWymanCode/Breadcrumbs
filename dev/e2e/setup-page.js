@@ -13,5 +13,5 @@ run('setup', async ({ page, shot, state, base }) => {
   assert.strictEqual(await page.getAttribute('#sub', 'href'), 'https://ntfy.sh/' + s.props.NTFY_TOPIC, 'subscribe link');
   await shot('done');
   await page.goto(base + '/exec');
-  assert.strictEqual((await page.textContent('body')).trim(), 'Not found', 'set up: no k = Not found');
+  assert(/Home Screen/.test(await page.textContent('body')), 'set up: no k = a pointer page, no data');
 }, { fresh: true, bothThemes: true });

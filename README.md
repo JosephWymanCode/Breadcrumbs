@@ -40,38 +40,54 @@ That's it. The setup page also shows how to put Breadcrumbs on your phone's home
 
 ### Updating to a new version
 
-Paste the new files over the old ones (or `npm run deploy`), then **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. Your link stays the same.
+Paste the new files over the old ones (or `npm run deploy`), then **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. Your link stays the same. If you use the computer agent, run its installer again too, so both sides stay in step.
+
+## Using it
+
+You don't have to do anything: projects appear as you work. When you want more:
+
+- **Today** shows up to 3 projects, each with where you left off. Tap **▶ Start 5 min** for a calm focus timer (add a body-doubling link like Focusmate in Settings). Not feeling it? **Not today** swaps in something else, **Snooze** hides a project for 3 days to a month, and the **Energy: Low** switch keeps the day light.
+- **Steps:** break a project into tiny steps. The next one shows on its card; tick it when done.
+- **Capture:** tap **+** (or press `n`) to jot a thought. It waits in your Inbox until you make it a project, add it to one as a step, or clear it.
+- **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
+- **Finish:** **Mark finished ✓** celebrates a project and puts it on your Finished shelf. Each project also keeps its trail of recent activity.
+- **Undo:** most actions show an **Undo** button for a few seconds. On a keyboard, `/` finds a project and `?` lists shortcuts.
+- **Rhythms:** a 7am email and push with today's focus, 45-minute focus blocks on your calendar, an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.
+- **Settings:** tap the **gear** to change focus times, block length, the morning and evening hours, which nudges you get, GitHub, and to see when each source last worked. It also has your ntfy topic and what the computer agent needs.
 
 ## Troubleshooting
 
 **"Google hasn't verified this app"**
 This is normal for a personal script. Click **Advanced → Go to Breadcrumbs (unsafe) → Allow**. "Unsafe" only means Google hasn't reviewed it. The code is the files you pasted, and it runs only for you.
 
-**The page says "Not found"**
-You opened the plain `/exec` URL after setup was already done, or the link is missing its `?k=...` ending. Use your personal link. Lost it? In the script, open **Project Settings → Script Properties**, copy `SECRET`, and add `?k=` plus that to the end of your `/exec` URL.
+**"Open Breadcrumbs from your Home Screen icon" or "Not found"**
+You opened the plain `/exec` URL (tapping a push does this on purpose, so the push never carries your key), or a link with an old or wrong `?k=...`. Use your personal link or Home Screen icon. Lost it? In the script, open **Project Settings → Script Properties**, copy `SECRET`, and add `?k=` plus that to the end of your `/exec` URL.
+
+**My personal link leaked**
+In the editor, choose `rotateSecret` in the function menu and click **Run**. The log shows your new link. Your old link and Home Screen icon stop working, so add the new one, and run the computer agent's installer again with the new secret.
 
 **No projects showing yet**
 Breadcrumbs looks for new work once an hour, and only at things you've touched in the last 2 weeks. To check right now: in the editor, choose `hourly` in the function menu at the top and click **Run**. Note that emails and meetings never create projects by themselves; only GitHub repos, Drive folders and computer folders do.
 
 **No push arriving on my phone**
-Pushes come once a day, around 7am. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
+Pushes come in the morning (7am by default) and, if it's on, in the evening; you can change both under the **gear**. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
 
 **Calendar focus blocks are missing**
 They're made each morning, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. A block is skipped if you already have something in that slot. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
 
 **Times or "today" are off by some hours**
-The script's time zone is wrong. Go to **Project Settings**, pick your **Time zone**, and save. (It's the `timeZone` line in `appsscript.json` too.)
+Breadcrumbs uses your Google Calendar's time zone, read during setup. Fix it in Google Calendar (**Settings → Time zone**), then in the script editor choose `setup` in the function menu and click **Run** once to pick it up. Also set **Project Settings → Time zone** to match.
 
 **The setup page says "already set up"**
 Your copy is already running. Use your personal link (see "Not found" above). If you really want to start over, run `setup` from the editor: it keeps your Sheet and link and resets the hourly and morning runs.
 
 **The computer agent isn't sending anything**
-Run the "see what it would send" command above. If it lists nothing, the folders haven't changed since the last check, or the folder path is wrong. If sending fails with "forbidden", the secret doesn't match: copy it again from the **gear** screen and run the installer again.
+Run the "see what it would send" command above, and look at its log (`%LOCALAPPDATA%\breadcrumbs\log.txt` on Windows, `~/.config/breadcrumbs/error.log` on Mac or Linux). If it lists nothing, the folders haven't changed since the last check, or the folder path is wrong. If sending fails with "forbidden", the secret doesn't match: copy it again from the **gear** screen and run the installer again.
 
 ## FAQ
 
 **Is my data private?**
-Yes. There's no Breadcrumbs server. Everything is in a Sheet in your own Google Drive, and it only reads names and titles, never the contents of files or emails. The one thing that leaves Google is the short morning push to ntfy.sh, if you turn that on. Details: [docs/privacy.md](docs/privacy.md).
+Yes. There's no Breadcrumbs server. Everything is in a Sheet in your own Google Drive, and it only reads names and titles, never the contents of files or emails. The one thing that leaves Google is the short push text (project names only, never a link to your data) sent to ntfy.sh, if you subscribe. Details: [docs/privacy.md](docs/privacy.md).
 
 **Does it cost anything?**
 No. It runs on Google's free Apps Script, well inside the free limits. ntfy is free too.
@@ -90,8 +106,9 @@ Yes. Open your personal link and add it to your home screen. The setup page show
 | Active / Cooling / Dormant | Touched within 3 days / 3–14 days / more than 14 days. Dormant projects show up in "Going quiet". |
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
+| Evening plan | After your evening hour (default 18:00, set under the **gear**), Today shows "Tomorrow, start with…" until you pick something for tomorrow or tap **Not now**. |
 
-Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds and your GitHub login, and to see when each source last worked. A focus block is skipped if that slot is already busy.
+Quiet days (advanced): add the Script Property `QUIET_DAYS` (e.g. `Sat,Sun`) to skip pushes and calendar blocks on those days. Emails still come unless you also set `QUIET_EMAIL` to `yes`. A plan made the evening before a quiet day carries over to your next regular day.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 

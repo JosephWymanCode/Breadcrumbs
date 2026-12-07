@@ -37,7 +37,7 @@ G.saveSettings(k, { focusMinutes: 60 });
 assert.deepStrictEqual(G.__triggers, before, 'same hour keeps triggers');
 G.saveSettings(k, { morningHour: 0 });
 assert.deepStrictEqual(morningAt(), [0], 'morning trigger moved to the new hour');
-assert.deepStrictEqual(G.__triggers.map(t => t.fn).sort(), ['hourly', 'morning'], 'no duplicate triggers');
+assert.deepStrictEqual(G.__triggers.map(t => t.fn).sort(), ['evening', 'hourly', 'morning', 'weekly'], 'no duplicate triggers');
 G.setup();
 assert.deepStrictEqual(morningAt(), [0], 'setup keeps the saved morning hour');
 
