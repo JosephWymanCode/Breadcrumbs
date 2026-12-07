@@ -12,7 +12,7 @@ Everything lives in one Google Sheet that you own. It's free and needs no server
 
 ![Today screen](screenshot-today.png)
 
-**Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) (`node demo/record.js` re-records it).
+**Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) To re-record it: `npm install && npx playwright install chromium`, put ffmpeg on your PATH, then run `node demo/record.js`.
 
 ## Setup (about 15 minutes)
 
@@ -63,3 +63,7 @@ Ask Claude about your work: with the Google Sheets connector, try *"Read my Brea
 - `Code.gs`: collectors, storage, web app, morning nudges.
 - `Index.html`: the app.
 - `windows/`: PC folder watcher plus its Task Scheduler installer.
+- `dev/`: local tooling. `npm install && npx playwright install chromium`, then:
+  - `npm test`: logic self-test plus `dev/tests/*.js`, which run the real `Code.gs` on fake Apps Script services (`dev/gas.js`)
+  - `npm run dev`: the app at http://localhost:8787 with sample data (`dev/seed.json`)
+  - `npm run e2e`: browser tests in `dev/e2e/*.js` (screenshots go to `dev/out/`)

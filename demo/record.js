@@ -1,8 +1,9 @@
-// Records the ~45s captioned demo video: node demo/record.js  ->  demo/breadcrumbs-demo.mp4 + demo/poster.png
+// Records the ~40s captioned demo video: node demo/record.js  ->  demo/breadcrumbs-demo.mp4
+// Needs: npm install && npx playwright install chromium, plus ffmpeg on PATH.
 // Runs the real Index.html + logic.js in a phone frame with sample data; google.script.run is faked in the page.
 const { chromium } = require('playwright');
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
-const ROOT = path.join(__dirname, '..'), OUT = __dirname, TMP = fs.mkdtempSync('/tmp/bc-demo-');
+const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+const ROOT = path.join(__dirname, '..'), OUT = __dirname, TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-demo-'));
 
 const fakeServer = `
 var now = new Date(), ago = function (d) { return new Date(+now - d * 864e5).toISOString(); };
@@ -86,7 +87,7 @@ const logo = '<svg width="54" height="54" viewBox="0 0 22 22"><circle cx="4" cy=
     const s = fb.width / 390; // stage is scaled 2x: map page px back to iframe CSS px
     await frame.evaluate(([x, y]) => { const t = document.getElementById('tap'); t.style.left = x + 'px'; t.style.top = y + 'px'; t.classList.add('on'); },
       [(b.x - fb.x + b.width / 2) / s, (b.y - fb.y + b.height / 2) / s]);
-    await wait(380); try { await locator.click({ timeout: 3000 }); } catch (e) { await page.screenshot({ path: '/tmp/claude-0/s/640130047222/scratchpad/fail.png' }); throw e; } await wait(200);
+    await wait(380); await locator.click({ timeout: 3000 }); await wait(200);
     await frame.evaluate(() => document.getElementById('tap').classList.remove('on'));
   };
   const scrollTo = (sel) => frame.evaluate(s => document.querySelector(s).scrollIntoView({ behavior: 'smooth', block: 'center' }), sel);
@@ -132,7 +133,6 @@ const logo = '<svg width="54" height="54" viewBox="0 0 22 22"><circle cx="4" cy=
   const webm = await video.path();
   const mp4 = path.join(OUT, 'breadcrumbs-demo.mp4');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', mp4]);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '9', '-i', mp4, '-frames:v', '1', path.join(OUT, 'poster.png')]);
   fs.rmSync(TMP, { recursive: true, force: true });
   if (errors.length) { console.error('page errors:', errors); process.exit(1); }
   console.log('wrote', mp4);
