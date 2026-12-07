@@ -1,4 +1,4 @@
-// Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
+// Breadcrumbs: Apps Script backend. Deploy as a web app and open it to set up (or run setup() once from the editor). See README.
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
 //   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
@@ -26,12 +26,12 @@ function setup() {
     props.setProperty('SHEET_ID', ss.getId());
   }
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
-  if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
   try { props.setProperty('TZ', CalendarApp.getDefaultCalendar().getTimeZone()); } catch (e) { console.error('TZ: ' + e); }
   if (props.getProperty('FOCUS_TIMES') === null) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00'); // '' = the user cleared them
   if (!props.getProperty('LAST_RUN')) props.setProperty('LAST_RUN', new Date(Date.now() - 14 * DAY_MS).toISOString()); // backfill 2 weeks
   installTriggers_();
+  if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid()); // last: a SECRET means setup finished (see firstRunSetup)
   Logger.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
   Logger.log('SECRET: ' + prop_('SECRET'));
   Logger.log('ntfy topic (subscribe in the iPhone app): ' + prop_('NTFY_TOPIC'));
@@ -301,11 +301,25 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 // ---------- web app ----------
 // shortcut: the secret in the URL is the only lock on the page (needed because the PC agent posts anonymously); move to real auth for multi-user.
 function doGet(e) {
-  if ((e.parameter || {}).k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
+  if (!prop_('SECRET')) return HtmlService.createHtmlOutputFromFile('Setup').setTitle('Set up Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  var k = (e.parameter || {}).k;
+  // A push tap lands here without k (pushes never carry the secret): point to the Home Screen link. Shows no data.
+  if (!k) return HtmlService.createHtmlOutput('<meta name="color-scheme" content="light dark"><p style="font:18px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;margin:40px 20px;text-align:center">Open Breadcrumbs from your Home Screen icon or your personal link.</p>')
+    .setTitle('Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  if (k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
   var t = HtmlService.createTemplateFromFile('Index');
   t.k = prop_('SECRET');
   t.plan = e.parameter.plan === 'tomorrow' ? 'tomorrow' : ''; // evening push opens the "Tomorrow, start with" card
   return t.evaluate().setTitle('Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// The one page call without k: the first visitor of a brand-new deployment is the owner, because only the owner knows the URL at that point.
+function firstRunSetup() {
+  return withLock_(function () {
+    if (prop_('SECRET')) throw new Error('already set up'); // a half-finished setup (no SECRET yet) can be retried
+    setup();
+    return { link: appUrl_(), topic: prop_('NTFY_TOPIC') };
+  });
 }
 
 function check_(k) { if (k !== prop_('SECRET')) throw new Error('forbidden'); }
@@ -321,6 +335,9 @@ function getState(k) {
   var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
     { energy: e.date === day ? e.level : 'normal' });
   v.bodyDoubleUrl = s.bodyDoubleUrl;
+  // After the evening push hour, offer "Tomorrow, start with" on Today until something is pinned ahead (the push link can't carry ?plan=).
+  v.planDue = s.eveningHour != null && +Utilities.formatDate(new Date(), tz_(), 'HH') >= s.eveningHour &&
+    !v.projects.some(function (p) { return p.focusDate > day; });
   return v;
 }
 
@@ -476,11 +493,12 @@ function addProject(k, name) {
 }
 
 // ---------- nudges ----------
-function push_(text, click, tags) {
+// ntfy topics are public to anyone who knows the name, so the tap opens the plain /exec URL, never the ?k= link.
+function push_(text, tags) {
   var topic = prop_('NTFY_TOPIC');
   if (topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
     method: 'post', payload: text, muteHttpExceptions: true,
-    headers: { Title: 'Breadcrumbs', Click: click, Tags: tags }
+    headers: { Title: 'Breadcrumbs', Click: ScriptApp.getService().getUrl(), Tags: tags }
   });
 }
 
@@ -491,7 +509,7 @@ function morning() {
   if (s.email && (!quiet || low_('QUIET_EMAIL') !== 'yes')) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
   if (quiet) return; // quiet day: no push, no calendar blocks
 
-  if (s.push) push_(d.push, appUrl_(), 'dart');
+  if (s.push) push_(d.push, 'dart');
 
   if (!s.blocks) return;
   var cal = CalendarApp.getDefaultCalendar(), day = today_();
@@ -516,7 +534,7 @@ function evening() {
   });
   configure(settings_());
   var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day);
-  push_(eveningText(v), appUrl_() + '&tab=today&plan=tomorrow', 'crescent_moon');
+  push_(eveningText(v), 'crescent_moon');
 }
 
 function weekly() {

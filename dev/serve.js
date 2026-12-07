@@ -1,14 +1,17 @@
 // Local dev server: the real Index.html + Code.gs + logic.js on fake Apps Script services, with seeded data.
-//   npm run dev              -> http://localhost:8787  (PORT=, SEED=path/to/seed.json, TZ_NAME=Area/City)
+//   npm run dev              -> http://localhost:8787  (PORT=, SEED=path/to/seed.json, TZ_NAME=Area/City, FRESH=1 for a not-set-up copy)
 // The page gets a google.script.run shim that POSTs to /rpc/<fn>; the server calls that Code.gs function.
 // It also exposes /dev/reset (reseed) and /dev/state (raw sheets as JSON) for tests.
 const http = require('http'), path = require('path');
-const { seeded, rows } = require('./gas');
+const { load, seeded, rows } = require('./gas');
 
 const PORT = +process.env.PORT || 8787;
 const SEED = process.env.SEED || path.join(__dirname, 'seed.json');
 let G;
-const reset = () => { G = seeded(SEED, { tz: process.env.TZ_NAME }); };
+const reset = () => {
+  G = process.env.FRESH ? load({ tz: process.env.TZ_NAME }) : seeded(SEED, { tz: process.env.TZ_NAME });
+  if (process.env.EVENING_TIME) G.__props.EVENING_TIME = process.env.EVENING_TIME; // e2e: 'off' so the evening plan card doesn't depend on the clock
+};
 reset();
 
 const shim = `<script>
@@ -45,8 +48,8 @@ http.createServer((req, res) => {
       }
       if (url.pathname === '/dev/reset') { reset(); return send(res, 200, 'text/plain', 'ok'); }
       if (url.pathname === '/dev/state') {
-        const ss = G.SpreadsheetApp.openById(G.__props.SHEET_ID), out = {};
-        ss.getSheets().forEach(s => { out[s.name] = rows(G, s.name); });
+        const out = {};
+        if (G.__props.SHEET_ID) G.SpreadsheetApp.openById(G.__props.SHEET_ID).getSheets().forEach(s => { out[s.name] = rows(G, s.name); }); // FRESH: no sheet yet
         out.props = G.__props; out.sent = G.__sent; out.fetched = G.__fetched.map(f => f.url); out.events = G.__events;
         return send(res, 200, 'application/json', JSON.stringify(out));
       }

@@ -299,7 +299,7 @@
 </dialog>
 <button id="cap" aria-label="Capture a thought"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <script>
-var K = '<?= k ?>', S = null, TAB = 'today', PLAN = '<?= plan ?>' === 'tomorrow';
+var K = '<?= k ?>', S = null, TAB = 'today', PLAN = '<?= plan ?>' === 'tomorrow', NOPLAN = false; // NOPLAN: closed for this visit
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
@@ -549,7 +549,7 @@ function render() {
       '<div class="seg" role="group" aria-label="Energy today"><span>Energy</span>' + [['low', 'Low'], ['normal', 'Normal']].map(function (o) {
         return '<button data-energy="' + o[0] + '" aria-pressed="' + (S.energy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<p class="lede">' + (S.energy === 'low' ? 'Low energy day. One tiny step counts.' : 'Pick one. Start with five minutes.') + '</p>';
-    if (PLAN && S.projects.length) h += planCard();
+    if ((PLAN || S.planDue && !NOPLAN) && S.projects.length) h += planCard();
     if (S.inbox && S.inbox.length) h += section('Inbox', S.inbox.length) + '<div class="list">' + S.inbox.map(function (t) {
       return '<div class="item thought" data-id="' + esc(t.id) + '"><p>' + esc(t.text) + '</p><div class="actions">' +
         '<button class="btn sm" data-ia="project">Make it a project</button>' +
@@ -690,7 +690,7 @@ document.addEventListener('click', function (e) {
   if (e.target.closest('[data-retry]')) { $('#app').innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; call('getState'); return; }
   var pl = e.target.closest('[data-plan]');
   if (pl) {
-    PLAN = false;
+    PLAN = false; NOPLAN = true;
     if (pl.dataset.plan === 'save') call('planTomorrow', [$('#plan-pick').value, $('#plan-step').value.trim()], 'Saved. It\'s first up next time. Rest well.'); else render();
     return;
   }

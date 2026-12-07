@@ -24,7 +24,7 @@ assert(!G.__triggers.some(t => t.fn === 'weekly'), 'weekly off via Settings');
 st = G.saveSettings(G.__props.SECRET, { eveningHour: '' });
 assert.strictEqual(st.eveningHour, null); assert(!G.__triggers.some(t => t.fn === 'evening'), 'evening off via Settings');
 
-// evening push: what moved today (this calendar day, not the last 24h), and a click URL that opens the plan card
+// evening push: what moved today (this calendar day, not the last 24h); the click URL has no secret
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 G = seeded(SEED);
 G.writeRows_('Activity', G.ACT_COLS, [{ time: ago(0.0005), key: 'gh:breadcrumbs', detail: 'a' }, { time: ago(0.0006), key: 'pc:guitar', detail: 'b' },
@@ -32,7 +32,7 @@ G.writeRows_('Activity', G.ACT_COLS, [{ time: ago(0.0005), key: 'gh:breadcrumbs'
 G.evening();
 const p = pushes(G)[0];
 assert.strictEqual(p.o.payload, "Today you moved: Breadcrumbs, Guitar practice app. Pick tomorrow's first step?");
-assert(/\?k=[^&]+&tab=today&plan=tomorrow$/.test(p.o.headers.Click), 'click opens plan card: ' + p.o.headers.Click);
+assert.strictEqual(p.o.headers.Click, 'https://script.google.com/macros/s/DEV/exec', 'click opens the plain URL, never the secret link');
 G = seeded(null); G.evening();
 assert(/^Quiet day\. That's allowed/.test(pushes(G)[0].o.payload), 'nothing moved: gentle text');
 

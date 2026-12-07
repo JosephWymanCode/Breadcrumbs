@@ -24,4 +24,13 @@ run('rhythms', async ({ page, shot, state, base }) => {
   await page.goto(base + '/?plan=tomorrow');
   await page.locator('[data-plan=skip]').click();
   assert.strictEqual(await page.locator('.plan').count(), 0, 'Not now closes it');
+
+  // after the evening hour the card shows by itself (pushes can't carry ?plan=), until something is pinned ahead
+  await fetch(base + '/dev/reset');
+  const k = (await state()).props.SECRET;
+  await fetch(base + '/rpc/saveSettings', { method: 'POST', body: JSON.stringify([k, { eveningHour: '0' }]) });
+  await page.goto(base + '/');
+  await page.waitForSelector('.plan');
+  await page.locator('[data-plan=skip]').click();
+  assert.strictEqual(await page.locator('.plan').count(), 0, 'Not now closes the automatic card too');
 }, { bothThemes: true });
