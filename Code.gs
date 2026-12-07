@@ -361,6 +361,30 @@ function act(k, action, key, arg) {
   return getState(k);
 }
 
+// Undo: put back client snapshots of up to 5 project rows. Overwrites by exact key, or re-inserts a row (merge removed it).
+function restore(k, rows) {
+  check_(k);
+  if (!Array.isArray(rows) || !rows.length || rows.length > 5) throw new Error('bad restore');
+  var clean = rows.map(function (r) {
+    if (!r || typeof r !== 'object' || !/^[a-z]+:.+$/.test(String(r.key))) throw new Error('bad restore');
+    var o = {};
+    PROJ_COLS.forEach(function (c) { // only known columns; steps may arrive parsed, the sheet stores JSON
+      if (c in r) o[c] = r[c] == null ? '' : (typeof r[c] === 'object' ? JSON.stringify(r[c]) : String(r[c])).slice(0, 4000);
+    });
+    return o;
+  });
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS);
+    clean.forEach(function (o) {
+      var p = projects.filter(function (x) { return x.key === o.key; })[0]; // exact key: after a merge the old key is only an alias
+      if (!p) { p = {}; PROJ_COLS.forEach(function (c) { p[c] = ''; }); projects.push(p); }
+      for (var c in o) p[c] = o[c];
+    });
+    writeProjects_(projects);
+  });
+  return getState(k);
+}
+
 // Evening card: pin a project for tomorrow, optionally with its tiny first step.
 function planTomorrow(k, key, step) {
   check_(k);

@@ -8,13 +8,13 @@
 <meta name="theme-color" content="#faf6ef">
 <style>
   :root {
-    --bg:#faf6ef; --card:#fffdf9; --ink:#2b2620; --mute:#8a8075; --faint:#b9ae9f; --line:#ece4d8;
+    --bg:#faf6ef; --card:#fffdf9; --ink:#2b2620; --mute:#6b6259; --faint:#766f66; --line:#ece4d8;
     --amber:#c4712b; --amber-soft:#f6e6d4; --amber-ink:#8f4f19;
     --sage:#5f8b6a; --sage-soft:#e7f0e6; --clay:#b8735a; --stone:#a99f92;
     --shadow:0 1px 2px rgba(60,40,20,.05), 0 4px 16px rgba(60,40,20,.05); --r:18px;
   }
   @media (prefers-color-scheme: dark) { :root {
-    --bg:#1d1a17; --card:#27231f; --ink:#f1ebe3; --mute:#a99e91; --faint:#776d62; --line:#37312b;
+    --bg:#1d1a17; --card:#27231f; --ink:#f1ebe3; --mute:#a99e91; --faint:#918980; --line:#37312b;
     --amber:#e0924f; --amber-soft:#3b2b1d; --amber-ink:#f0b47e;
     --sage:#8bbf95; --sage-soft:#24302573; --clay:#d99479; --stone:#8d8479; --shadow:none;
   } }
@@ -165,6 +165,23 @@
 
   #toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:20; transform:translate(-50%, 12px); max-width:calc(100% - 40px); padding:10px 16px; border-radius:14px; background:var(--ink); color:var(--bg); font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
+  #toast.show button { pointer-events:auto; }
+  #toast { display:flex; align-items:center; gap:10px; }
+  #toast button { min-height:36px; margin:-6px -8px -6px 0; padding:0 12px; border:1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius:10px; background:none; color:var(--bg); font-size:14px; font-weight:650; cursor:pointer; }
+  #toast:not(.show) button { visibility:hidden; }
+  #toast button:focus-visible { outline-color:var(--bg); }
+
+  input.search { width:100%; min-height:44px; margin:6px 0 4px; padding:0 14px; border:1px solid var(--line); border-radius:14px; background:var(--card); font-size:16px; }
+  .still .card, .still .list { animation:none; }
+  input.search::placeholder { color:var(--faint); }
+  #offline { margin:12px 0 0; padding:8px 12px; border-radius:12px; background:var(--amber-soft); color:var(--amber-ink); font-size:14px; }
+  h1:focus, h2:focus { outline:none; }
+  dialog { max-width:min(360px, calc(100% - 32px)); padding:18px 20px; border:1px solid var(--line); border-radius:var(--r); background:var(--card); color:var(--ink); box-shadow:0 8px 30px rgba(40,25,10,.14); }
+  dialog::backdrop { background:rgba(20,12,5,.35); }
+  dialog h2 { margin:0 0 10px; }
+  dialog dl { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; margin:0 0 14px; font-size:15px; }
+  dialog dt { font-weight:650; } dialog dd { margin:0; color:var(--mute); }
+  kbd { display:inline-block; min-width:24px; padding:1px 6px; border:1px solid var(--line); border-radius:6px; background:var(--bg); font-family:inherit; font-size:13px; font-weight:600; text-align:center; }
 
   /* focus timer */
   .row.go { align-items:center; margin-top:12px; }
@@ -238,7 +255,8 @@
     Breadcrumbs
     <button class="gear" data-set="open" aria-label="Settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
-  <div id="app" aria-live="polite"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+  <div id="offline" role="status" hidden>You're offline — changes will need a connection</div>
+  <div id="app"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
 </main>
 <section id="settings" aria-label="Settings"></section>
 <nav aria-label="Sections">
@@ -273,6 +291,12 @@
   <button type="button" class="txt" id="capx" aria-label="Close">✕</button>
 </form>
 <div id="toast" role="status"></div>
+<dialog id="keys" aria-labelledby="keys-h">
+  <h2 id="keys-h">Shortcuts</h2>
+  <dl><!-- tab rows are added from the nav on open -->
+    <dt><kbd>/</kbd></dt><dd>Find a project</dd><dt><kbd>n</kbd></dt><dd>Capture a thought</dd><dt><kbd>?</kbd></dt><dd>This list</dd><dt><kbd>Esc</kbd></dt><dd>Close menus and settings</dd></dl>
+  <form method="dialog"><button class="btn sm">Got it</button></form>
+</dialog>
 <button id="cap" aria-label="Capture a thought"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <script>
 var K = '<?= k ?>', S = null, TAB = 'today', PLAN = '<?= plan ?>' === 'tomorrow';
@@ -280,25 +304,62 @@ var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, f
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
   revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved', 'step-done': 'Nice. On to the next one.',
-  project: 'It\'s a project now', attach: 'Added as a step', done: 'Cleared',
+  project: 'It\'s a project now', attach: 'Added as a step', done: 'Cleared', rename: 'Renamed', 'step-del': 'Step removed', goal: 'Goal updated',
   finish: 'Finished! That\'s a real one.', reopen: 'Reopened. Welcome back.', settle: 'Still done. Nice.',
   skip: 'No problem. Swapped in something else.', snooze: 'Snoozed. It\'ll come back on its own.', unsnooze: 'Back on your list.' };
+// add an act() name here to give its toast an Undo button
+var UNDOABLE = ['ignore', 'park', 'merge', 'rename', 'finish', 'snooze', 'skip', 'goal', 'step-del'];
+var Q = ''; // Projects search text
 var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
 var TRAIL = {}; // key -> activity rows, cleared on every render
 
-function toast(msg) {
+function toast(msg, undo) {
   var t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  if (undo) {
+    var b = document.createElement('button'); b.textContent = 'Undo';
+    b.onclick = function () { var h = $('#app h1'); if (h) h.focus(); t.classList.remove('show'); undo(); }; // keep keyboard focus in the page
+    t.appendChild(b);
+  }
+  var hide = function () { t.classList.remove('show'); };
+  clearTimeout(toast.h); toast.h = setTimeout(hide, undo ? 6000 : 2400);
+  t.onfocusin = function () { clearTimeout(toast.h); }; // stay up while a keyboard user is on Undo
+  t.onfocusout = function () { clearTimeout(toast.h); toast.h = setTimeout(hide, 2400); };
 }
 
-function call(fn, args, done, failed) {
+function call(fn, args, done, failed, undo) {
   $('#app').classList.add('busy');
   var r = google.script.run
-    .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done); })
-    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); ADDING = null; if (S) render(); toast('Couldn\'t save: ' + e.message); if (failed) failed(); });
+    .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done, undo); })
+    .withFailureHandler(function (e) {
+      ADDING = null;
+      if (S) { render(); toast('Couldn\'t save: ' + e.message); if (failed) failed(); return; }
+      $('#app').classList.remove('busy');
+      $('#app').innerHTML = '<div class="card blank" role="alert"><span class="big" aria-hidden="true">🔌</span>Couldn\'t reach your Sheet. Check your connection.' +
+        '<div class="actions" style="justify-content:center"><button class="btn primary" data-retry>Try again</button></div></div>';
+    });
   r[fn].apply(r, [K].concat(args || []));
 }
-function act(action, key, arg, msg) { call('act', [action, key, arg == null ? '' : arg], msg != null ? msg : DONE[action]); }
+// A project row as the sheet stores it: the view parses steps into an array, so turn it back into JSON.
+function raw(p) { var o = JSON.parse(JSON.stringify(p)); if (Array.isArray(o.steps)) o.steps = JSON.stringify(o.steps); return o; }
+function anyProject(key) { return project(key).key ? project(key) : (S.finished || []).filter(function (x) { return x.key === key; })[0] || {}; }
+function act(action, key, arg, msg) {
+  var undo = null;
+  if (UNDOABLE.indexOf(action) >= 0) {
+    // snapshot the raw rows before acting; merge also changes (and removes) the "from" side, so keep both
+    var rows = [anyProject(key)].concat(action === 'merge' ? [anyProject(arg)] : []).filter(function (p) { return p.key; }).map(raw);
+    // on undo, send back only the fields the action changed, so newer tracking data (lastTouched, leftOff) isn't rolled back
+    if (rows.length) undo = function () {
+      call('restore', [rows.map(function (r) {
+        var now = anyProject(r.key); if (!now.key) return r; // gone from the lists (merged away, ignored): put the whole row back
+        now = raw(now);
+        var o = { key: r.key };
+        for (var f in r) if (String(r[f]) !== String(now[f])) o[f] = r[f];
+        return o;
+      })], 'Undone');
+    };
+  }
+  call('act', [action, key, arg == null ? '' : arg], msg != null ? msg : DONE[action], null, undo);
+}
 
 function age(d) {
   if (d == null || d > 99999) return 'never';
@@ -448,8 +509,27 @@ function goalEdit(el, kind, id) {
   input.focus();
 }
 
+function projResults() {
+  var q = Q.trim().toLowerCase(), h = '', shown = S.projects.filter(function (p) {
+    var g = (S.goals || []).filter(function (x) { return x.id === p.goal; })[0];
+    return !q || [p.name, p.aliases, p.leftOff, p.nextStep, g ? g.name : ''].join('\n').toLowerCase().indexOf(q) >= 0;
+  });
+  [['active', 'Active'], ['cooling', 'Cooling off'], ['dormant', 'Dormant'], ['parked', 'Parked']].forEach(function (g) {
+    var list = shown.filter(function (p) { return p.status === g[0]; });
+    if (list.length) h += section(g[1], list.length) + '<div class="list">' + list.map(projRow).join('') + '</div>';
+  });
+  return shown.length ? h : empty('🔍', 'No match. It might be ignored, or not started yet.');
+}
+
 function render() {
   var open = [].map.call(document.querySelectorAll('details.proj[open]'), function (d) { return d.dataset.key; });
+  // remember the focused control so a re-render doesn't drop focus to <body>
+  var ae = document.activeElement, was = null;
+  if (ae && ae !== document.body && $('#app').contains(ae)) {
+    var ds = ae.dataset, edit = ds.edit || ds.for; // data-for: the inline input standing in for a data-edit button
+    was = { search: ae.id === 'q' ? [ae.selectionStart, ae.selectionEnd] : null, key: (ae.closest('[data-key]') || { dataset: {} }).dataset.key,
+      sel: ds.a ? '[data-a="' + ds.a + '"]' : edit ? '[data-edit="' + edit + '"]' : ae.tagName === 'SUMMARY' ? 'summary' : null };
+  }
   var finOpen = !!document.querySelector('details.fin[open]');
   TRAIL = {};
   var doneOpen = [].map.call(document.querySelectorAll('details.proj[open] .donel[open]'), function (d) { return d.closest('[data-key]').dataset.key; });
@@ -465,7 +545,7 @@ function render() {
   var date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
   if (TAB === 'today') {
-    h += '<div class="date">' + esc(date) + '</div><h1>' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
+    h += '<div class="date">' + esc(date) + '</div><h1 tabindex="-1">' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
       '<div class="seg" role="group" aria-label="Energy today"><span>Energy</span>' + [['low', 'Low'], ['normal', 'Normal']].map(function (o) {
         return '<button data-energy="' + o[0] + '" aria-pressed="' + (S.energy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<p class="lede">' + (S.energy === 'low' ? 'Low energy day. One tiny step counts.' : 'Pick one. Start with five minutes.') + '</p>';
@@ -491,12 +571,10 @@ function render() {
         '<span class="age">' + age(p.days) + '</span><button class="txt" data-a="park">Park</button><button class="btn sm primary" data-a="revive">Revive</button></div>';
     }).join('') + '</div>';
   } else if (TAB === 'projects') {
-    h += '<div class="date">' + S.projects.length + ' projects, found automatically</div><h1>Projects</h1>';
-    [['active', 'Active'], ['cooling', 'Cooling off'], ['dormant', 'Dormant'], ['parked', 'Parked']].forEach(function (g) {
-      var list = S.projects.filter(function (p) { return p.status === g[0]; });
-      if (list.length) h += section(g[1], list.length) + '<div class="list">' + list.map(projRow).join('') + '</div>';
-    });
-    if (!S.projects.length) h += empty('🧭', 'No projects yet.<br>Check the New tab.');
+    h += '<div class="date">' + S.projects.length + ' projects, found automatically</div><h1 tabindex="-1">Projects</h1>';
+    if (S.projects.length) h += '<input id="q" class="search" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="' + esc(Q) + '">' +
+      '<div id="results">' + projResults() + '</div>';
+    else h += empty('🧭', 'No projects yet.<br>Check the New tab.');
     if (S.finished.length) h += '<details class="fin"' + (finOpen ? ' open' : '') + '><summary>' + section('Finished ✓', S.finished.length).replace('</h2>',
       '<svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></h2>') +
       '</summary><div class="list">' + S.finished.map(function (p) {
@@ -504,11 +582,11 @@ function render() {
           '<span class="age">' + esc(dayLabel(p.doneDate)) + '</span><button class="btn sm" data-a="reopen">Reopen</button></div>';
       }).join('') + '</div></details>';
   } else if (TAB === 'goals') {
-    h += '<div class="date">The why behind your projects</div><h1>Goals</h1>';
+    h += '<div class="date">The why behind your projects</div><h1 tabindex="-1">Goals</h1>';
     h += S.goals.length ? S.goals.map(goalCard).join('') : empty('🎸', 'Goals hold the why behind projects.<br>Like "🎸 Make music".');
     h += '<div class="actions"><button class="btn sm" data-gnew>+ New goal</button></div>';
   } else {
-    h += '<div class="date">Spotted in your activity</div><h1>New</h1><p class="lede">Keep what matters. One tap each.</p>';
+    h += '<div class="date">Spotted in your activity</div><h1 tabindex="-1">New</h1><p class="lede">Keep what matters. One tap each.</p>';
     h += S.stirred.map(function (p) {
       return '<article class="card" data-key="' + esc(p.key) + '"><h3 class="name">Back on it? ' + esc(p.name) + ' had new activity</h3>' + left(p) +
         '<div class="actions"><button class="btn primary" data-a="reopen">Reopen</button><button class="btn" data-a="settle">Still done</button></div></article>';
@@ -524,6 +602,15 @@ function render() {
   }
   $('#app').innerHTML = h;
   open.forEach(function (k) { var d = document.querySelector('details.proj[data-key="' + CSS.escape(k) + '"]'); if (d) d.open = true; });
+  if (was) {
+    var qi = $('#q'), card = was.key && document.querySelector('#app [data-key="' + CSS.escape(was.key) + '"]');
+    // same control if it's still there and visible, else its card's summary, else the page heading
+    [was.search && qi, card && was.sel && card.querySelector(was.sel), card && card.querySelector('summary'), $('#app h1')].some(function (el) {
+      if (el) el.focus({ preventScroll: el.tagName === 'H1' }); // don't jump to the top when the card is gone
+      return el && document.activeElement === el;
+    });
+    if (was.search && qi && document.activeElement === qi) qi.setSelectionRange(was.search[0], was.search[1]);
+  }
   doneOpen.forEach(function (k) { var d = document.querySelector('details.proj[data-key="' + CSS.escape(k) + '"] .donel'); if (d) d.open = true; });
   if (ADDING) { var add = document.querySelector('details.proj[open][data-key="' + CSS.escape(ADDING) + '"] [data-edit="step-add"]'); if (add) { startEdit(add, 'step-add', ADDING); $('input.inline').value = draft; } else ADDING = null; }
 }
@@ -539,6 +626,7 @@ function startEdit(el, kind, key) {
   input.placeholder = kind === 'step-add' ? 'Tiny step, e.g. "open the file". Enter adds another' : step ? 'Smallest next step, e.g. "open the file"' : 'Project name';
   input.setAttribute('aria-label', kind === 'step-add' ? 'New step' : step ? 'Step' : 'Project name');
   input.maxLength = step ? 200 : 80;
+  input.dataset.for = kind;
   var finish = function (save, more) {
     if (done) return; done = true;
     var v = input.value.trim();
@@ -581,7 +669,7 @@ function capture(text) {
 }
 function capOpen(open) {
   $('#capbox').hidden = !open; $('#cap').hidden = open;
-  if (open) $('#capin').focus(); else $('#capin').placeholder = 'What\'s on your mind?';
+  if (open) $('#capin').focus(); else { $('#capin').placeholder = 'What\'s on your mind?'; $('#cap').focus(); } // focus back to the button, not <body>
 }
 $('#cap').addEventListener('click', function () { capOpen(true); });
 $('#capx').addEventListener('click', function () { capOpen(false); });
@@ -599,6 +687,7 @@ document.addEventListener('click', function (e) {
   document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  if (e.target.closest('[data-retry]')) { $('#app').innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; call('getState'); return; }
   var pl = e.target.closest('[data-plan]');
   if (pl) {
     PLAN = false;
@@ -635,7 +724,7 @@ document.addEventListener('toggle', function (e) { if (e.target.matches('details
 document.addEventListener('change', function (e) {
   if (e.target.classList.contains('attach') && e.target.value) inboxAct(e.target.closest('[data-id]').dataset.id, 'attach', e.target.value);
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
-  if (e.target.classList.contains('goalpick')) call('act', ['goal', e.target.closest('[data-key]').dataset.key, e.target.value], e.target.value ? 'Linked to goal' : 'Unlinked');
+  if (e.target.classList.contains('goalpick')) act('goal', e.target.closest('[data-key]').dataset.key, e.target.value, e.target.value ? 'Linked to goal' : 'Unlinked');
 });
 
 // ---------- focus timer ----------
@@ -761,6 +850,39 @@ document.addEventListener('visibilitychange', function () {
   drawTimer();
   if (document.visibilityState === 'visible') wake(true);
 });
+// only the results are rebuilt, so the input (and IME composition / the phone keyboard) is never replaced
+document.addEventListener('input', function (e) { if (e.target.id === 'q') { Q = e.target.value; $('#results').classList.add('still'); $('#results').innerHTML = projResults(); } });
+
+function showTab(tab) { TAB = tab; render(); window.scrollTo(0, 0); }
+// WCAG 2.1.4: single-key shortcuts can be switched off in Settings (stored per device)
+function keysOn() { try { return localStorage.getItem('bc-keys') !== 'off'; } catch (e) { return true; } }
+document.addEventListener('change', function (e) {
+  if (e.target.id === 'keys-on') try { localStorage.setItem('bc-keys', e.target.checked ? 'on' : 'off'); } catch (x) {}
+});
+function showKeys() {
+  var dl = $('#keys dl');
+  [].forEach.call(dl.querySelectorAll('.tabkey'), function (x) { x.remove(); });
+  dl.insertAdjacentHTML('afterbegin', [].map.call(document.querySelectorAll('nav button'), function (b, i) {
+    return '<dt class="tabkey"><kbd>' + (i + 1) + '</kbd></dt><dd class="tabkey">' + esc([].filter.call(b.childNodes, function (n) { return n.nodeType === 3; }).map(function (n) { return n.textContent; }).join('').trim()) + '</dd>'; // label without the badge
+  }).join(''));
+  $('#keys').showModal();
+}
+document.addEventListener('keydown', function (e) {
+  if (T) return; // the timer dialog handles its own keys
+  if (e.key === 'Escape' && $('#onboard')) return onboard(ONB.length); // skip the first-run cards
+  if (e.key === 'Escape' && document.body.classList.contains('in-settings') && !$('#keys').open) return settingsAction({ dataset: { set: 'close' } });
+  if (e.ctrlKey || e.metaKey || e.altKey || !S || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || $('#keys').open ||
+    $('#onboard') || document.body.classList.contains('in-settings')) return;
+  var tabs = [].map.call(document.querySelectorAll('nav button'), function (b) { return b.dataset.tab; }); // new tabs get the next number
+  if (e.key !== 'Escape' && !keysOn()) return;
+  if (tabs[+e.key - 1] && /^[1-9]$/.test(e.key)) showTab(tabs[+e.key - 1]);
+  else if (e.key === '/') { e.preventDefault(); if (TAB !== 'projects') showTab('projects'); if ($('#q')) $('#q').focus(); }
+  else if (e.key === 'n') { e.preventDefault(); capOpen(true); }
+  else if (e.key === '?') showKeys();
+  else if (e.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(function (m) { m.open = false; m.querySelector('summary').focus(); });
+});
+function online() { $('#offline').hidden = navigator.onLine !== false; }
+window.addEventListener('online', online); window.addEventListener('offline', online); online();
 // ---------- settings ----------
 var SET = null;
 function setRow(label, hint, control) {
@@ -788,7 +910,7 @@ function renderSettings() {
   }
   var sw = function (name, label, hint) { return setRow(label, hint, '<input type="checkbox" name="' + name + '"' + (s[name] ? ' checked' : '') + '>'); };
   var num = function (name, min, max) { return '<input class="field n" type="number" inputmode="numeric" name="' + name + '" min="' + min + '" max="' + max + '" value="' + esc(s[name]) + '">'; };
-  $('#settings').innerHTML = '<button class="txt" data-set="close">← Back</button><h1>Settings</h1>' +
+  $('#settings').innerHTML = '<button class="txt" data-set="close">← Back</button><h1 tabindex="-1">Settings</h1>' +
     section('Focus time') + '<div class="list">' +
     '<div class="item set"><span class="grow">Focus blocks start at<small>Up to 3. Leave one empty to skip it.</small></span><div class="times">' +
       t.map(function (v, i) { return '<input class="field" type="time" name="time" value="' + esc(v) + '" aria-label="Focus time ' + (i + 1) + '">'; }).join('') + '</div></div>' +
@@ -813,7 +935,10 @@ function renderSettings() {
     section('PC agent') + '<div class="list">' + copyRow('Web app URL', s.execUrl) +
     '<div class="item set" id="secret"><span class="grow">Secret<small>Paste into the PC agent. Keep it private.</small></span><button class="btn sm" data-set="secret">Show</button></div></div>' +
     section('Sources') + '<div class="list">' + [['github', 'GitHub'], ['drive', 'Drive'], ['gmail', 'Gmail'], ['calendar', 'Calendar'], ['pc', 'PC']].map(function (x) { return sourceRow(x[0], x[1]); }).join('') + '</div>' +
+    // saved on this device right away, not with the Save button
+    section('This device') + '<div class="list">' + setRow('Keyboard shortcuts', 'Single keys like 1, 2, / and n. Press ? for the list.', '<input type="checkbox" id="keys-on"' + (keysOn() ? ' checked' : '') + '>') + '</div>' +
     '<div class="savebar"><button class="btn" data-set="close">Cancel</button><button class="btn primary" data-set="save">Save</button></div>';
+  if (!$('#settings').contains(document.activeElement)) $('#settings h1').focus({ preventScroll: true }); // opening hid the gear, and a save rebuilds the screen
 }
 function setRun(fn, args, done) {
   $('#settings').classList.add('busy');
@@ -825,7 +950,7 @@ function setRun(fn, args, done) {
 function settingsAction(el) {
   var a = el.dataset.set, f = $('#settings');
   if (a === 'open') { document.body.classList.add('in-settings'); window.scrollTo(0, 0); f.innerHTML = '<div class="sk"></div><div class="sk"></div>'; setRun('getSettings'); }
-  if (a === 'close') { document.body.classList.remove('in-settings'); window.scrollTo(0, 0); }
+  if (a === 'close') { document.body.classList.remove('in-settings'); window.scrollTo(0, 0); $('.gear').focus(); } // the gear was hidden with main; send focus back to it
   if (a === 'secret') { el.closest('.item').outerHTML = copyRow('Secret', K); }
   if (a === 'cleartoken') setRun('saveSettings', [{ clearToken: true }], 'Token removed');
   if (a === 'copy') {
@@ -853,9 +978,9 @@ var ONB = [['🧭', 'Breadcrumbs finds your projects for you', 'It notices what 
 function onboard(i) {
   var o = $('#onboard');
   if (i >= ONB.length) { try { localStorage.setItem('bc-onboarded', '1'); } catch (e) {} o.remove(); return; }
-  if (!o) { o = document.createElement('div'); o.id = 'onboard'; o.className = 'onb'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); document.body.appendChild(o); }
+  if (!o) { o = document.createElement('div'); o.id = 'onboard'; o.className = 'onb'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'onb-h'); document.body.appendChild(o); }
   o.innerHTML = '<div class="card"><div class="pips">' + ONB.map(function (_, j) { return '<span' + (j === i ? ' class="on"' : '') + '></span>'; }).join('') + '</div>' +
-    '<span class="big" style="font-size:36px" aria-hidden="true">' + ONB[i][0] + '</span><h2>' + ONB[i][1] + '</h2><p>' + ONB[i][2] + '</p>' +
+    '<span class="big" style="font-size:36px" aria-hidden="true">' + ONB[i][0] + '</span><h2 id="onb-h">' + ONB[i][1] + '</h2><p>' + ONB[i][2] + '</p>' +
     '<button class="btn primary" id="onb-next">' + (i === ONB.length - 1 ? 'Got it' : 'Next') + '</button></div>';
   $('#onb-next').onclick = function () { onboard(i + 1); };
   $('#onb-next').focus();
