@@ -1,5 +1,5 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
 
 var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
@@ -21,14 +21,71 @@ function setup() {
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
-  if (!props.getProperty('FOCUS_TIMES')) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00');
+  if (props.getProperty('FOCUS_TIMES') === null) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00'); // '' = the user cleared them
   if (!props.getProperty('LAST_RUN')) props.setProperty('LAST_RUN', new Date(Date.now() - 14 * DAY_MS).toISOString()); // backfill 2 weeks
-  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('morning').timeBased().atHour(7).everyDays(1).create();
+  installTriggers_();
   Logger.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
   Logger.log('SECRET: ' + prop_('SECRET'));
   Logger.log('ntfy topic (subscribe in the iPhone app): ' + prop_('NTFY_TOPIC'));
+}
+
+function installTriggers_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('morning').timeBased().atHour(settings_().morningHour).everyDays(1).create();
+}
+
+// ---------- settings ----------
+// Stored as Script Properties. A missing switch means "on".
+function settings_() {
+  var p = PropertiesService.getScriptProperties().getProperties(), n = function (k, d) { return p[k] ? +p[k] : d; };
+  return {
+    focusTimes: String(p.FOCUS_TIMES || '').split(',').map(function (t) { return t.trim(); }).filter(String),
+    focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
+    email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
+    activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || ''
+  };
+}
+
+// The token and the secret are never sent back: the page already knows the secret (it's in its URL).
+function getSettings(k) {
+  check_(k);
+  var s = settings_();
+  s.hasToken = !!prop_('GITHUB_TOKEN');
+  s.ntfyTopic = prop_('NTFY_TOPIC') || '';
+  s.execUrl = ScriptApp.getService().getUrl();
+  s.status = JSON.parse(prop_('STATUS') || '{}');
+  return s;
+}
+
+function saveSettings(k, o) {
+  check_(k);
+  var before = settings_(), merged = {}, x;
+  for (x in before) merged[x] = before[x];
+  for (x in (o || {})) merged[x] = o[x];
+  var s = cleanSettings(merged), on = function (b) { return b ? 'on' : 'off'; }, props = PropertiesService.getScriptProperties();
+  props.setProperties({
+    FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
+    SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
+    ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser
+  });
+  if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
+  else if (o && o.clearToken) props.deleteProperty('GITHUB_TOKEN');
+  if (s.morningHour !== before.morningHour) installTriggers_();
+  return getSettings(k);
+}
+
+// STATUS = {source: {ok, at, error}}; merged under the lock so hourly and the PC agent don't overwrite each other.
+function recordStatus_(updates) {
+  withLock_(function () {
+    var st = JSON.parse(prop_('STATUS') || '{}');
+    for (var x in updates) st[x] = updates[x];
+    PropertiesService.getScriptProperties().setProperty('STATUS', JSON.stringify(st));
+  });
+}
+
+function statusOf_(e) {
+  return e ? { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 200) } : { ok: true, at: new Date().toISOString() };
 }
 
 // ---------- storage ----------
@@ -108,10 +165,12 @@ function ingest_(acts) {
 // ---------- collectors ----------
 function hourly() {
   var since = new Date(prop_('LAST_RUN')), now = new Date();
-  var acts = [];
-  [github_, drive_, gmail_, calendar_].forEach(function (fn) {
-    try { acts = acts.concat(fn(since, now)); } catch (e) { console.error(fn.name + ': ' + e); } // one broken source must not stop the rest
+  var acts = [], status = {};
+  [['github', github_], ['drive', drive_], ['gmail', gmail_], ['calendar', calendar_]].forEach(function (x) {
+    try { acts = acts.concat(x[1](since, now)); status[x[0]] = statusOf_(); }
+    catch (e) { console.error(x[0] + ': ' + e); status[x[0]] = statusOf_(e); } // one broken source must not stop the rest
   });
+  recordStatus_(status);
   ingest_(acts);
   PropertiesService.getScriptProperties().setProperty('LAST_RUN', now.toISOString());
 }
@@ -179,9 +238,13 @@ function calendar_(since, now) {
 function doPost(e) {
   var body = JSON.parse(e.postData.contents);
   if (body.secret !== prop_('SECRET')) return ContentService.createTextOutput('forbidden');
-  var n = ingest_((body.items || []).map(function (i) {
-    return { time: i.time, source: 'pc', key: 'pc:' + String(i.name).toLowerCase(), name: i.name, detail: 'edited ' + i.file, link: '' };
-  }));
+  var n;
+  try {
+    n = ingest_((body.items || []).map(function (i) {
+      return { time: i.time, source: 'pc', key: 'pc:' + String(i.name).toLowerCase(), name: i.name, detail: 'edited ' + i.file, link: '' };
+    }));
+  } catch (err) { recordStatus_({ pc: statusOf_(err) }); throw err; }
+  recordStatus_({ pc: statusOf_() });
   return ContentService.createTextOutput('ok ' + n);
 }
 
@@ -200,6 +263,7 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
+  configure(settings_());
   return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
 }
 
@@ -223,21 +287,22 @@ function act(k, action, key, arg) {
 // ---------- morning nudges ----------
 function morning() {
   hourly(); // fresh data first
-  var v = getState(prop_('SECRET')), d = digestText(v, appUrl_());
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
+  var s = settings_(), v = getState(prop_('SECRET')), d = digestText(v, appUrl_());
+  if (s.email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
 
   var topic = prop_('NTFY_TOPIC');
-  if (topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
+  if (s.push && topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
     method: 'post', payload: d.push, muteHttpExceptions: true,
     headers: { Title: 'Breadcrumbs', Click: appUrl_(), Tags: 'dart' }
   });
 
+  if (!s.blocks) return;
   var cal = CalendarApp.getDefaultCalendar(), day = today_();
-  String(prop_('FOCUS_TIMES') || '').split(',').forEach(function (hm, i) {
+  s.focusTimes.forEach(function (hm, i) {
     var p = v.focus[i];
-    if (!p || !hm.trim()) return;
-    var start = new Date(day + 'T' + hm.trim() + ':00' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'XXX'));
-    var end = new Date(+start + 45 * 60000);
+    if (!p) return;
+    var start = new Date(day + 'T' + hm + ':00' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'XXX'));
+    var end = new Date(+start + s.focusMinutes * 60000);
     if (cal.getEvents(start, end).length) return; // never double-book
     cal.createEvent('🎯 ' + p.name, start, end, {
       description: (p.nextStep ? 'Next: ' + p.nextStep : 'Left off: ' + (p.leftOff || '?')) + '\n' + appUrl_() + '\n' + TAG
