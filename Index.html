@@ -166,6 +166,30 @@
   #toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:20; transform:translate(-50%, 12px); max-width:calc(100% - 40px); padding:10px 16px; border-radius:14px; background:var(--ink); color:var(--bg); font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
 
+  /* focus timer */
+  .row.go { align-items:center; margin-top:12px; }
+  .start { color:var(--amber-ink); }
+  .resume p { margin:0 0 10px; font-size:15px; }
+  #timer { position:fixed; inset:0; z-index:16; display:flex; flex-direction:column; align-items:center; overflow-y:auto; padding:calc(8px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); background:var(--bg); text-align:center; animation:in .25s ease backwards; }
+  #timer[hidden], #timer [hidden] { display:none; }
+  .tm-x { align-self:flex-end; width:44px; height:44px; flex:none; border:0; border-radius:12px; background:none; color:var(--faint); font-size:28px; line-height:1; cursor:pointer; }
+  #tm-tick { min-height:44px; margin-top:4px; color:var(--sage); font-weight:600; }
+  .tm-kicker { margin:0; color:var(--mute); font-size:14px; }
+  #tm-name { display:block; margin:2px 0 6px; font-size:24px; font-weight:700; letter-spacing:-.01em; text-transform:none; color:var(--ink); overflow-wrap:anywhere; }
+  #tm-step { margin:0; max-width:420px; color:var(--mute); font-size:15px; overflow-wrap:anywhere; }
+  .ring { position:relative; flex:none; width:min(70vw, 300px); aspect-ratio:1; margin:22px 0 18px; }
+  .ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .ring circle { fill:none; stroke-width:8; }
+  .ring .track { stroke:var(--amber-soft); }
+  .ring .arc { stroke:var(--amber); stroke-linecap:round; transition:stroke-dashoffset .3s linear; }
+  #tm-time { position:absolute; inset:0; display:grid; place-items:center; font-size:56px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .presets { display:flex; gap:8px; }
+  .presets .btn { min-width:76px; }
+  .presets .btn[aria-pressed="true"] { background:var(--amber-soft); border-color:var(--amber); color:var(--amber-ink); }
+  #tm-msg { margin:14px 0 0; font-size:17px; font-weight:650; color:var(--sage); }
+  #timer .actions { justify-content:center; margin-top:18px; }
+  #tm-bd { margin-top:14px; min-height:44px; line-height:44px; color:var(--mute); font-size:14px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   /* quick capture: + button, and a one-line box above the tab bar */
   #cap { position:fixed; right:max(16px, calc(50% - 264px)); bottom:calc(84px + env(safe-area-inset-bottom)); z-index:15; width:56px; height:56px; border:0; border-radius:50%; background:var(--amber); color:#fff; display:grid; place-items:center; cursor:pointer; box-shadow:0 6px 20px rgba(40,25,10,.25); transition:transform .2s; }
   #toast.show ~ #cap { transform:translateY(-60px); } /* step aside so the toast stays readable */
@@ -223,6 +247,26 @@
   <button data-tab="goals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h12l-2.5 4L17 12H5"/></svg>Goals</button>
   <button data-tab="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>New</button>
 </nav>
+<div id="timer" role="dialog" aria-modal="true" aria-labelledby="tm-name" hidden>
+  <button class="tm-x" data-tm="stop" aria-label="Stop without logging">×</button>
+  <p class="tm-kicker">Just this, for now</p>
+  <h2 id="tm-name"></h2>
+  <p id="tm-step"></p>
+  <button class="txt" id="tm-tick" data-tm="tick" hidden>✓ Tick this step</button>
+  <div class="ring" aria-hidden="true">
+    <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="54"/><circle class="arc" cx="60" cy="60" r="54" stroke-dasharray="339.29"/></svg>
+    <div id="tm-time">5:00</div>
+  </div>
+  <div class="presets" role="group" aria-label="Session length">
+    <button class="btn sm" data-tm="5">5 min</button><button class="btn sm" data-tm="15">15 min</button><button class="btn sm" data-tm="25">25 min</button>
+  </div>
+  <p id="tm-msg" hidden>Nice. Keep going or call it?</p>
+  <div class="actions">
+    <button class="btn" data-tm="more">+5</button><button class="btn" data-tm="pause">Pause</button><button class="btn primary" data-tm="done">I'm done</button>
+  </div>
+  <a id="tm-bd" target="_blank" rel="noopener" hidden>Work alongside someone ↗</a>
+  <p id="tm-live" class="sr" aria-live="polite"></p>
+</div>
 <form id="capbox" hidden autocomplete="off">
   <input id="capin" maxlength="300" placeholder="What's on your mind?" aria-label="Capture a thought" enterkeyhint="enter">
   <button class="btn sm primary">Save</button>
@@ -247,11 +291,11 @@ function toast(msg) {
   clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 2400);
 }
 
-function call(fn, args, done) {
+function call(fn, args, done, failed) {
   $('#app').classList.add('busy');
   var r = google.script.run
     .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done); })
-    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); ADDING = null; if (S) render(); toast('Couldn\'t save: ' + e.message); });
+    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); ADDING = null; if (S) render(); toast('Couldn\'t save: ' + e.message); if (failed) failed(); });
   r[fn].apply(r, [K].concat(args || []));
 }
 function act(action, key, arg, msg) { call('act', [action, key, arg == null ? '' : arg], msg != null ? msg : DONE[action]); }
@@ -311,7 +355,7 @@ function focusCard(p, i) {
   return '<article class="card focus" data-key="' + esc(p.key) + '"><div class="top"><span class="num">' + (i + 1) + '</span>' +
     '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
     menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['skip', 'Not today'], ['snooze', 'Snooze until…'], ['park', 'Park it'], ['rename', 'Rename'], ['finish', 'Mark finished ✓']]) + '</div>' +
-    left(p) + '<div class="row">' + next(p) + '<button class="txt" data-a="skip">Not today</button></div></article>';
+    left(p) + next(p) + '<div class="row go"><button class="btn sm start" data-timer="start">▶&#xFE0E; Start 5 min</button><button class="txt" data-a="skip">Not today</button></div></article>';
 }
 
 // Opened from the evening push (?plan=tomorrow): one pick + an optional tiny step, pinned for tomorrow.
@@ -434,6 +478,11 @@ function render() {
         '<button class="txt" data-ia="done">Done</button></div></div>';
     }).join('') + '</div>';
     h += section('Focus');
+    var rp = PENDING && project(PENDING.key);
+    if (rp && !rp.key) { PENDING = null; if (!T) saveTimer(); } // project is gone: forget the saved session
+    if (rp && rp.key) h += '<div class="card resume" data-key="' + esc(rp.key) + '"><p>Your timer for <b>' + esc(rp.name) + '</b> ' +
+      (PENDING.endsAt && PENDING.endsAt < Date.now() ? 'finished while you were away.' : 'was still running.') + '</p>' +
+      '<div class="actions" style="margin-top:0"><button class="btn sm primary" data-timer="resume">Resume</button><button class="txt" data-timer="drop">Let it go</button></div></div>';
     h += S.focus.length ? S.focus.map(focusCard).join('') : S.cleared ? empty('🌙', 'You\'ve cleared the deck for today.<br>Rest counts too.') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
       S.wins.map(function (w) { return '<div class="win"><b>' + esc(w.name) + '</b> · ' + esc(w.details.join(', ')) + '</div>'; }).join('') + '</div>';
@@ -574,6 +623,8 @@ document.addEventListener('click', function (e) {
   if (en) { if (en.dataset.energy !== S.energy) call('setEnergy', [en.dataset.energy]); return; }
   if (e.target.closest('[data-cancel]')) { render(); return; }
   var c = e.target.closest('[data-key]'); if (!c) return;
+  var tm = e.target.closest('[data-timer]');
+  if (tm) { var v = tm.dataset.timer, old = PENDING; PENDING = null; render(); if (v === 'drop') saveTimer(); else openTimer(c.dataset.key, v === 'resume' ? old : null); return; }
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
@@ -585,6 +636,130 @@ document.addEventListener('change', function (e) {
   if (e.target.classList.contains('attach') && e.target.value) inboxAct(e.target.closest('[data-id]').dataset.id, 'attach', e.target.value);
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
   if (e.target.classList.contains('goalpick')) call('act', ['goal', e.target.closest('[data-key]').dataset.key, e.target.value], e.target.value ? 'Linked to goal' : 'Unlinked');
+});
+
+// ---------- focus timer ----------
+// Remaining time always comes from Date.now() vs endsAt (never from counting ticks), so a sleeping phone or hidden tab can't drift it.
+var T = null, PENDING = null, AC = null, WL = null, TICK = 0, MIN = 60000, RING = 339.29;
+try { PENDING = JSON.parse(localStorage.getItem('bc.timer')); } catch (e) {}
+// a session that already rang was logged then; anything over 12h old is stale
+if (!PENDING || !PENDING.key || !(PENDING.total > 0) || PENDING.rang || Date.now() - (PENDING.endsAt || PENDING.at || 0) > 12 * 36e5) PENDING = null;
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function remaining() { return T.endsAt ? T.endsAt - Date.now() : T.left; }
+function focusedMs() { return T.total - Math.max(0, remaining()); }
+function saveTimer() {
+  try {
+    if (T) localStorage.setItem('bc.timer', JSON.stringify({ key: T.key, total: T.total, endsAt: T.endsAt, left: T.left, logged: T.logged, rang: T.rang, at: Date.now() }));
+    else localStorage.removeItem('bc.timer');
+  } catch (e) {}
+}
+function wake(on) {
+  try {
+    if (WL) { WL.release().catch(function () {}); WL = null; }
+    if (on && navigator.wakeLock && document.visibilityState === 'visible')
+      navigator.wakeLock.request('screen').then(function (l) { if (T && !WL) WL = l; else l.release(); }, function () {});
+  } catch (e) {}
+}
+function chime() {
+  try {
+    [660, 880].forEach(function (f, i) { // two soft sine notes
+      var o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + i * 0.28;
+      o.frequency.value = f; o.connect(g); g.connect(AC.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.start(t); o.stop(t + 1.5);
+    });
+  } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate([180, 120, 180]); } catch (e) {}
+}
+
+function openTimer(key, saved) {
+  var p = project(key), bd = S.bodyDoubleUrl || '', a = $('#tm-bd');
+  T = saved ? { key: key, total: saved.total, endsAt: saved.endsAt, left: saved.left, logged: saved.logged || 0 }
+    : { key: key, total: 5 * MIN, endsAt: Date.now() + 5 * MIN, left: 0, logged: 0 };
+  $('#tm-name').textContent = p.name || '';
+  var step = (p.steps || []).filter(function (s) { return !s.done; })[0];
+  T.step = step && step.id;
+  $('#tm-step').textContent = step ? '→ ' + step.text : p.leftOff ? '↳ ' + p.leftOff : '';
+  $('#tm-tick').hidden = !step;
+  a.hidden = !/^https?:\/\//i.test(bd); if (!a.hidden) a.href = bd;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume().catch(function () {}); } catch (e) {} // unlock audio during the tap
+  $('main').inert = $('nav').inert = $('#cap').inert = true; document.documentElement.style.overflow = 'hidden'; // no background scroll behind the timer
+  $('#timer').hidden = false;
+  saveTimer(); wake(true); drawTimer();
+  clearInterval(TICK); TICK = setInterval(drawTimer, 250);
+  $('#timer [data-tm="pause"]').focus();
+}
+
+function drawTimer() {
+  if (!T) return;
+  var r = Math.max(0, remaining()), s = Math.ceil(r / 1000), m = Math.ceil(r / MIN), pb = $('#timer [data-tm="pause"]');
+  $('#tm-time').textContent = pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+  $('#timer .arc').style.strokeDashoffset = RING * (1 - r / T.total);
+  document.querySelectorAll('.presets [data-tm]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.tm * MIN === T.total)); });
+  $('#tm-msg').hidden = r > 0;
+  pb.textContent = T.endsAt ? 'Pause' : 'Resume';
+  $('#timer [data-tm="more"]').textContent = r > 0 ? '+5' : '+5 more';
+  if (r > 0) {
+    T.rang = false;
+    if (m !== T.said) { T.said = m; $('#tm-live').textContent = m + (m === 1 ? ' minute' : ' minutes') + ' left'; } // once a minute, not every second
+  } else if (!T.rang) {
+    T.rang = true; T.said = null;
+    if (document.activeElement === pb) $('#timer [data-tm="done"]').focus();
+    $('#tm-live').textContent = 'Time. Nice. Keep going or call it?';
+    chime(); logFocus(); saveTimer();
+  }
+  pb.hidden = r <= 0;
+}
+
+function logFocus(msg) {
+  var m = Math.floor((focusedMs() - T.logged) / MIN), t = T;
+  if (m < 1) return false;
+  t.logged += m * MIN;
+  call('logSession', [t.key, m], msg, function () { t.logged -= m * MIN; if (T === t) saveTimer(); }); // failed: let "I'm done" retry
+  return true;
+}
+
+function closeTimer(done) {
+  var key = T.key;
+  if (!done) toast('Timer stopped.');
+  else if (!logFocus('Nice work. It\'s in Done.')) toast(T.logged ? 'Nice work. It\'s in Done.' : 'Under a minute, so nothing logged. Starting still counts.');
+  clearInterval(TICK); T = null; wake(false); saveTimer();
+  $('#timer').hidden = true; $('main').inert = $('nav').inert = $('#cap').inert = false; document.documentElement.style.overflow = '';
+  var b = document.querySelector('.focus[data-key="' + CSS.escape(key) + '"] .start'); if (b) b.focus();
+}
+
+$('#timer').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-tm]'); if (!b || !T) return;
+  var v = b.dataset.tm;
+  if (v === 'stop' || v === 'done') return closeTimer(v === 'done');
+  if (v === 'tick') {
+    act('step-done', T.key, { id: T.step, done: true }, 'Step ticked. Nice.');
+    $('#tm-step').textContent = $('#tm-step').textContent.replace(/^→/, '✓'); b.hidden = true; $('#timer [data-tm="pause"]').focus();
+    return;
+  }
+  if (v === 'pause') { if (T.endsAt) { T.left = remaining(); T.endsAt = 0; } else T.endsAt = Date.now() + T.left; }
+  else {
+    if (remaining() <= 0) { T.endsAt = Date.now(); T.left = 0; } // time spent on the "keep going?" prompt doesn't eat the new minutes
+    var d = v === 'more' ? 5 * MIN : Math.max(+v * MIN, focusedMs()) - T.total;
+    T.total += d; if (T.endsAt) T.endsAt += d; else T.left += d;
+  }
+  drawTimer(); saveTimer();
+});
+document.addEventListener('keydown', function (e) {
+  if (!T) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (Date.now() - (T.esc || 0) < 3000) closeTimer(false); else { T.esc = Date.now(); toast('Press Esc again to stop the timer'); }
+  } else if (e.key === 'Tab') { // keep focus inside the dialog
+    var f = [].filter.call($('#timer').querySelectorAll('button, a[href]'), function (x) { return x.offsetParent; }), first = f[0], last = f[f.length - 1];
+    if (!$('#timer').contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  }
+});
+document.addEventListener('visibilitychange', function () {
+  if (!T) return;
+  drawTimer();
+  if (document.visibilityState === 'visible') wake(true);
 });
 // ---------- settings ----------
 var SET = null;
@@ -618,7 +793,9 @@ function renderSettings() {
     '<div class="item set"><span class="grow">Focus blocks start at<small>Up to 3. Leave one empty to skip it.</small></span><div class="times">' +
       t.map(function (v, i) { return '<input class="field" type="time" name="time" value="' + esc(v) + '" aria-label="Focus time ' + (i + 1) + '">'; }).join('') + '</div></div>' +
     setRow('Block length', '15 to 120 minutes', num('focusMinutes', 15, 120)) +
-    setRow('Morning check-in', 'When the email, push and blocks arrive', '<select class="field" name="morningHour">' + hours + '</select>') + '</div>' +
+    setRow('Morning check-in', 'When the email, push and blocks arrive', '<select class="field" name="morningHour">' + hours + '</select>') +
+    '<div class="item set"><span class="grow">Work alongside someone<small>Optional link on the focus timer, e.g. https://www.focusmate.com</small></span><div class="wide">' +
+      '<input class="field" type="url" inputmode="url" name="bodyDoubleUrl" maxlength="500" autocomplete="off" placeholder="https://" value="' + esc(s.bodyDoubleUrl || '') + '" aria-label="Body-doubling link"></div></div></div>' +
     section('Morning nudges') + '<div class="list">' + sw('email', 'Email digest') + sw('push', 'Phone push') + sw('blocks', 'Calendar focus blocks') + '</div>' +
     section('Rhythms') + '<div class="list">' +
     setRow('Evening wrap-up', 'A push to pick tomorrow\'s first step', '<select class="field" name="eveningHour">' + evening + '</select>') +
@@ -641,7 +818,7 @@ function renderSettings() {
 function setRun(fn, args, done) {
   $('#settings').classList.add('busy');
   var r = google.script.run
-    .withSuccessHandler(function (s) { $('#settings').classList.remove('busy'); SET = s; renderSettings(); if (done) toast(done); })
+    .withSuccessHandler(function (s) { $('#settings').classList.remove('busy'); SET = s; if (S) S.bodyDoubleUrl = s.bodyDoubleUrl; renderSettings(); if (done) toast(done); })
     .withFailureHandler(function (e) { $('#settings').classList.remove('busy'); toast(String(e.message).replace(/^(Error|Exception): /, '')); });
   r[fn].apply(r, [K].concat(args || []));
 }
@@ -664,7 +841,7 @@ function settingsAction(el) {
       email: v('email').checked, push: v('push').checked, blocks: v('blocks').checked,
       eveningHour: v('eveningHour').value, weekly: v('weekly').checked,
       activeDays: v('activeDays').value, dormantDays: v('dormantDays').value,
-      githubUser: v('githubUser').value, githubToken: v('githubToken').value
+      githubUser: v('githubUser').value, githubToken: v('githubToken').value, bodyDoubleUrl: v('bodyDoubleUrl').value
     }], 'Saved');
   }
 }

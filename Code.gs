@@ -52,6 +52,7 @@ function settings_() {
     focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
     email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
     activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || '',
+    bodyDoubleUrl: p.BODY_DOUBLE_URL || '',
     eveningHour: hourFrom(p.EVENING_TIME, 18), weekly: String(p.WEEKLY || '').trim().toLowerCase() !== 'off' // null hour = evening push off
   };
 }
@@ -77,6 +78,7 @@ function saveSettings(k, o) {
     FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
     SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
     ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser,
+    BODY_DOUBLE_URL: s.bodyDoubleUrl,
     EVENING_TIME: s.eveningHour == null ? 'off' : ('0' + s.eveningHour).slice(-2) + ':00', WEEKLY: on(s.weekly)
   });
   if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
@@ -274,11 +276,23 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
-  configure(settings_());
+  var s = settings_();
+  configure(s);
   var day = today_(), e = {};
   try { e = JSON.parse(prop_('ENERGY') || '{}') || {}; } catch (x) {}
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
+  var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
     { energy: e.date === day ? e.level : 'normal' });
+  v.bodyDoubleUrl = s.bodyDoubleUrl;
+  return v;
+}
+
+// Focus timer: a finished session counts as activity, so it shows in Done and keeps the project warm.
+function logSession(k, key, minutes) {
+  check_(k);
+  var n = sessionMinutes(minutes);
+  if (n && findByKey(readRows_('Projects', PROJ_COLS), key)) // never create a project from the page
+    ingest_([{ time: new Date().toISOString(), source: 'timer', key: key, detail: 'focused ' + n + ' min', link: '' }]);
+  return getState(k);
 }
 
 // Today's energy ('low' | 'normal'); it resets to normal tomorrow.

@@ -43,9 +43,11 @@ function cleanSettings(o) {
     activeDays: num(o.activeDays, 1, 60, 'Active can be 1 to 60 days.'),
     dormantDays: num(o.dormantDays, 2, 365, 'Quiet can be 2 to 365 days.'),
     githubUser: String(o.githubUser || '').trim(),
+    bodyDoubleUrl: String(o.bodyDoubleUrl || '').trim(),
     eveningHour: o.eveningHour == null || o.eveningHour === '' || o.eveningHour === 'off' ? null : num(o.eveningHour, 0, 23, 'Pick an evening hour from 0 to 23.'),
     weekly: !!o.weekly
   };
+  if (s.bodyDoubleUrl && (!/^https?:\/\/\S+$/i.test(s.bodyDoubleUrl) || s.bodyDoubleUrl.length > 500)) bad('The body-doubling link should start with https://');
   if (s.activeDays >= s.dormantDays) bad('Active needs to be shorter than quiet.');
   if (!/^[A-Za-z0-9-]{0,39}$/.test(s.githubUser)) bad('That GitHub username looks off.');
   var tok = String(o.githubToken || '').trim();
@@ -115,10 +117,16 @@ function applyActivity(projects, a) {
   if (+new Date(a.time) > +new Date(p.snoozedAt || 0)) p.snoozeUntil = ''; // real activity after the snooze wakes it
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
-    p.leftOff = a.detail || p.leftOff;
+    if (a.source !== 'timer' || !p.leftOff) p.leftOff = a.detail || p.leftOff; // a focus session isn't a place to pick up from
     p.link = a.link || p.link;
   }
   return p;
+}
+
+// Focus-timer minutes from the page: whole minutes capped at 240, or 0 (don't log) for under a minute or junk.
+function sessionMinutes(m) {
+  var n = Math.round(Number(m));
+  return n >= 1 ? Math.min(n, 240) : 0;
 }
 
 // Merge project `fromKey` into `intoKey`: its key becomes an alias, most recent touch wins.
@@ -280,12 +288,18 @@ function buildView(projects, activity, now, today, inbox, goals, opts) {
   var energy = (opts || {}).energy === 'low' ? 'low' : 'normal';
   var focus = pickFocus(projects, now, today, { energy: energy });
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
-  var winsByKey = {};
+  var winsByKey = {}, focused = {};
   activity.forEach(function (a) {
     if (+now - +new Date(a.time) > DAY_MS) return;
     var p = findByKey(projects, a.key);
     if (!p || p.state === 'ignored' || p.state === 'detected') return;
     var w = winsByKey[p.key] = winsByKey[p.key] || { name: p.name, details: [] };
+    var m = a.source === 'timer' && /^focused (\d+) min$/.exec(a.detail), f = focused[p.key];
+    if (m && (f || w.details.length < 5)) { // timer sessions add up into one "focused N min"
+      f = focused[p.key] = f || { n: 0, i: w.details.push('') - 1 };
+      f.n += +m[1]; w.details[f.i] = 'focused ' + f.n + ' min';
+      return;
+    }
     if (w.details.indexOf(a.detail) < 0 && w.details.length < 5) w.details.push(a.detail);
   });
   var d = function (p) { return decorate(p, now, today); };
@@ -449,12 +463,23 @@ function selfTest() {
   applyActivity(R, { time: ago(0), source: 'drive', key: 'drive:1', detail: 'edited doc' });
   assert(R.length === 1 && R[0].leftOff === 'edited doc', 'merged key routes to project');
 
+  applyActivity(R, { time: ago(0), source: 'timer', key: 'gh:x', detail: 'focused 5 min' });
+  assert(R[0].leftOff === 'edited doc' && R[0].lastTouched === ago(0), 'timer touches but keeps left-off');
+  R[0].leftOff = '';
+  applyActivity(R, { time: ago(0), source: 'timer', key: 'gh:x', detail: 'focused 5 min' });
+  assert(R[0].leftOff === 'focused 5 min', 'timer fills an empty left-off');
+  assert(sessionMinutes(5) === 5 && sessionMinutes('25') === 25 && sessionMinutes(4.6) === 5, 'session minutes');
+  assert(sessionMinutes(999) === 240 && sessionMinutes(0.4) === 0 && sessionMinutes(-3) === 0 && sessionMinutes('x') === 0, 'session minutes capped, junk ignored');
+
   R[0].state = 'parked';
   applyActivity(R, { time: ago(0), source: 'pc', key: 'gh:x', detail: 'y' });
   assert(R[0].state === 'kept', 'touching a parked project revives it');
 
   var v = buildView(Q.concat(P), [{ time: ago(0.5), key: 'a', detail: 'did thing' }, { time: ago(2), key: 'b', detail: 'old' }], now, '2026-12-04');
   assert(v.wins.length === 1 && v.wins[0].name === 'a', 'wins = last 24h only');
+  var tv = buildView(Q, [{ time: ago(0.3), source: 'timer', key: 'a', detail: 'focused 5 min' }, { time: ago(0.2), key: 'a', detail: 'did thing' },
+    { time: ago(0.1), source: 'timer', key: 'a', detail: 'focused 5 min' }], now, '2026-12-04');
+  assert(tv.wins[0].details.join() === 'focused 10 min,did thing', 'timer minutes add up per project; got ' + tv.wins[0].details);
   assert(v.quiet.length === 0, 'dormant but revived/pinned today is not quiet');
   Q[4].focusDate = '';
   var v2 = buildView(Q, [], now, '2026-12-04');
@@ -625,9 +650,11 @@ function selfTest() {
   assert(rejects({ activeDays: 14, dormantDays: 14 }) && !rejects({ activeDays: 13 }), 'active < dormant');
   assert(rejects({ githubUser: 'a b' }) && rejects({ githubToken: 'has space' }), 'github fields');
   assert(cleanSettings(with_({ githubToken: ' ghp_x ' })).githubToken === 'ghp_x', 'token trimmed');
+  assert(cleanSettings(with_({ bodyDoubleUrl: ' https://www.focusmate.com ' })).bodyDoubleUrl === 'https://www.focusmate.com' && c.bodyDoubleUrl === '', 'body-double link');
+  assert(rejects({ bodyDoubleUrl: 'javascript:alert(1)' }) && rejects({ bodyDoubleUrl: 'focusmate.com' }), 'body-double link must be http(s)');
   assert(cleanSettings(ok).eveningHour === null && cleanSettings(with_({ eveningHour: '18', weekly: true })).eveningHour === 18 && rejects({ eveningHour: 24 }), 'evening hour, blank = off');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };

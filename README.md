@@ -54,7 +54,7 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds and your GitHub login, and to see when each source last worked. A focus block is skipped if that slot is already busy.
+Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds, your GitHub login and an optional body-doubling link for the focus timer (e.g. `https://www.focusmate.com`, stored as `BODY_DOUBLE_URL`), and to see when each source last worked. A focus block is skipped if that slot is already busy.
 
 Rhythms (also in Settings): an **evening wrap-up** push (default 18:00, or Off) says what you moved today and opens a one-tap "Tomorrow, start with…" card. A **Sunday review email** at your morning hour (on by default) lists the week's wins, new projects, projects that went quiet, and ideas for next week. **Quiet days**: set the Script Property `QUIET_DAYS` (e.g. `Sat,Sun`) to skip pushes and calendar blocks on those days. Emails still come unless you also set `QUIET_EMAIL` to `yes`. A plan made the evening before a quiet day carries over to your next regular day.
 
