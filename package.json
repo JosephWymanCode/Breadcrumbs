@@ -1,0 +1,13 @@
+{
+  "name": "breadcrumbs",
+  "private": true,
+  "description": "Auto-tracking ADHD planner (Google Apps Script). These scripts are dev tooling only; the app itself runs in Apps Script.",
+  "scripts": {
+    "test": "node logic.js && node dev/run-all.js tests",
+    "dev": "node dev/serve.js",
+    "e2e": "node dev/run-all.js e2e"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "projects": [
+    { "key": "gh:breadcrumbs", "name": "Breadcrumbs", "state": "kept", "lastTouched": "-0.1d", "leftOff": "commit: add morning digest", "nextStep": "deploy to Apps Script", "link": "https://github.com/example/breadcrumbs" },
+    { "key": "pc:guitar", "name": "Guitar practice app", "state": "kept", "lastTouched": "-1d", "leftOff": "edited src/tuner.ts" },
+    { "key": "drive:taxes", "name": "Taxes 2026", "state": "kept", "lastTouched": "-9d", "leftOff": "edited Receipts sheet" },
+    { "key": "gh:blog", "name": "blog", "state": "kept", "lastTouched": "-23d", "leftOff": "commit: draft post on focus" },
+    { "key": "drive:book", "name": "Photo book for Mom", "state": "kept", "lastTouched": "-45d", "leftOff": "edited Layout v2" },
+    { "key": "drive:speech", "name": "Wedding speech", "state": "parked", "lastTouched": "-40d" },
+    { "key": "pc:resume", "name": "resume", "state": "detected", "lastTouched": "-2d", "leftOff": "edited resume-v4.docx" }
+  ],
+  "activity": [
+    { "time": "-0.1d", "source": "github", "key": "gh:breadcrumbs", "detail": "commit: add morning digest" },
+    { "time": "-0.6d", "source": "pc", "key": "pc:guitar", "detail": "edited src/tuner.ts" }
+  ]
+}

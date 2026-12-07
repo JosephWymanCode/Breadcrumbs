@@ -18,12 +18,7 @@ function setup() {
     ss.insertSheet('Activity');
     props.setProperty('SHEET_ID', ss.getId());
   }
-  [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) {
-    var sh = sheet_(x[0]);
-    sh.getRange('A:Z').setNumberFormat('@'); // keep ISO times and dates as plain text
-    sh.getRange(1, 1, 1, x[1].length).setValues([x[1]]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-  });
+  [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
   if (!props.getProperty('FOCUS_TIMES')) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00');
@@ -37,22 +32,57 @@ function setup() {
 }
 
 // ---------- storage ----------
+// Columns are found by header name, so adding a field = append it to PROJ_COLS/ACT_COLS; ensureCols_ adds the header.
+function ensureCols_(name, cols) {
+  var ss = SpreadsheetApp.openById(prop_('SHEET_ID')), sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  var head = headers_(sh), missing = cols.filter(function (c) { return head.indexOf(c) < 0; });
+  if (missing.length) sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]);
+  var width = head.length + missing.length;
+  sh.getRange(1, 1, sh.getMaxRows(), width).setNumberFormat('@'); // keep ISO times and dates as plain text
+  sh.getRange(1, 1, 1, width).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+function headers_(sh) {
+  if (!sh.getLastColumn()) return [];
+  return sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String).filter(String);
+}
+
 function readRows_(name, cols) {
-  var v = sheet_(name).getDataRange().getValues();
-  v.shift();
+  var sh = sheet_(name);
+  if (!sh) return []; // a sheet a newer version adds appears on first write
+  var v = sh.getDataRange().getValues(), head = v.shift() || [];
+  var idx = cols.map(function (c) { return head.indexOf(c); });
   return v.filter(function (r) { return r[0] !== ''; }).map(function (r) {
     var o = {};
-    cols.forEach(function (c, i) { o[c] = r[i] === undefined ? '' : String(r[i]); });
+    cols.forEach(function (c, i) { o[c] = idx[i] < 0 || r[idx[i]] === undefined ? '' : String(r[idx[i]]); });
     return o;
   });
 }
 
-function writeProjects_(projects) {
-  var sh = sheet_('Projects');
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, PROJ_COLS.length).clearContent();
-  if (projects.length) sh.getRange(2, 1, projects.length, PROJ_COLS.length)
-    .setValues(projects.map(function (p) { return PROJ_COLS.map(function (c) { return p[c] || ''; }); }));
+function toRow_(head, o) { return head.map(function (c) { return o[c] == null ? '' : o[c]; }); }
+
+// Sheet + its headers, adding any column a newer version introduced (so upgrades never drop a field on write).
+function sheetWith_(name, cols) {
+  var sh = sheet_(name), head = sh ? headers_(sh) : [];
+  if (!sh || cols.some(function (c) { return head.indexOf(c) < 0; })) { sh = ensureCols_(name, cols); head = headers_(sh); }
+  return { sh: sh, head: head };
 }
+
+function writeRows_(name, cols, objs) {
+  var s = sheetWith_(name, cols), sh = s.sh, head = s.head;
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, head.length).clearContent();
+  if (objs.length) sh.getRange(2, 1, objs.length, head.length).setValues(objs.map(function (o) { return toRow_(head, o); }));
+}
+
+function appendRows_(name, cols, objs) {
+  if (!objs.length) return;
+  var s = sheetWith_(name, cols);
+  s.sh.getRange(s.sh.getLastRow() + 1, 1, objs.length, s.head.length).setValues(objs.map(function (o) { return toRow_(s.head, o); }));
+}
+
+function writeProjects_(projects) { writeRows_('Projects', PROJ_COLS, projects); }
 
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
@@ -67,10 +97,9 @@ function ingest_(acts) {
     var projects = readRows_('Projects', PROJ_COLS), rows = [];
     acts.sort(function (a, b) { return +new Date(a.time) - +new Date(b.time); }).forEach(function (a) {
       var p = applyActivity(projects, a);
-      if (p) rows.push([new Date(a.time).toISOString(), a.source, p.key, a.detail || '', a.link || '']);
+      if (p) rows.push({ time: new Date(a.time).toISOString(), source: a.source, key: p.key, detail: a.detail || '', link: a.link || '' });
     });
-    var sh = sheet_('Activity');
-    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, ACT_COLS.length).setValues(rows);
+    appendRows_('Activity', ACT_COLS, rows);
     writeProjects_(projects);
     return rows.length;
   });
