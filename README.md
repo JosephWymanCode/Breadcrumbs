@@ -56,6 +56,8 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 
 Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds and your GitHub login, and to see when each source last worked. A focus block is skipped if that slot is already busy.
 
+Rhythms (also in Settings): an **evening wrap-up** push (default 18:00, or Off) says what you moved today and opens a one-tap "Tomorrow, start with…" card. A **Sunday review email** at your morning hour (on by default) lists the week's wins, new projects, projects that went quiet, and ideas for next week. **Quiet days**: set the Script Property `QUIET_DAYS` (e.g. `Sat,Sun`) to skip pushes and calendar blocks on those days. Emails still come unless you also set `QUIET_EMAIL` to `yes`. A plan made the evening before a quiet day carries over to your next regular day.
+
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 
 ## Files

@@ -71,6 +71,9 @@
   .steps + .next.empty, .steps + input.inline { margin-top:4px; }
   .list:has(.menu[open]) { overflow:visible; }
   input.inline { width:100%; margin-top:10px; padding:9px 12px; border:1.5px solid var(--amber); border-radius:12px; background:var(--card); font-size:15px; outline:none; }
+  .plan { border-color:var(--amber); }
+  .plan h3 { margin:0; font-size:16px; font-weight:650; color:var(--amber-ink); }
+  .plan select { width:100%; margin-top:10px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:12px; background:var(--card); font-size:15px; }
 
   /* buttons */
   .btn { min-height:44px; padding:0 18px; border-radius:14px; border:1px solid var(--line); background:var(--card); font-weight:600; font-size:15px; cursor:pointer; }
@@ -228,7 +231,7 @@
 <div id="toast" role="status"></div>
 <button id="cap" aria-label="Capture a thought"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <script>
-var K = '<?= k ?>', S = null, TAB = 'today';
+var K = '<?= k ?>', S = null, TAB = 'today', PLAN = '<?= plan ?>' === 'tomorrow';
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
@@ -309,6 +312,16 @@ function focusCard(p, i) {
     '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
     menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['skip', 'Not today'], ['snooze', 'Snooze until…'], ['park', 'Park it'], ['rename', 'Rename'], ['finish', 'Mark finished ✓']]) + '</div>' +
     left(p) + '<div class="row">' + next(p) + '<button class="txt" data-a="skip">Not today</button></div></article>';
+}
+
+// Opened from the evening push (?plan=tomorrow): one pick + an optional tiny step, pinned for tomorrow.
+function planCard() {
+  var first = S.focus[0] ? S.focus[0].key : '';
+  return '<article class="card plan"><h3>Tomorrow, start with…</h3>' +
+    '<select id="plan-pick" aria-label="Project for tomorrow">' + S.projects.map(function (p) {
+      return '<option value="' + esc(p.key) + '"' + (p.key === first ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+    '<input id="plan-step" class="inline" maxlength="200" placeholder="Tiny first step (optional)" aria-label="Tiny first step">' +
+    '<div class="actions"><button class="btn sm primary" data-plan="save">Save for tomorrow</button><button class="txt" data-plan="skip">Not now</button></div></article>';
 }
 
 function projRow(p) {
@@ -412,6 +425,7 @@ function render() {
       '<div class="seg" role="group" aria-label="Energy today"><span>Energy</span>' + [['low', 'Low'], ['normal', 'Normal']].map(function (o) {
         return '<button data-energy="' + o[0] + '" aria-pressed="' + (S.energy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<p class="lede">' + (S.energy === 'low' ? 'Low energy day. One tiny step counts.' : 'Pick one. Start with five minutes.') + '</p>';
+    if (PLAN && S.projects.length) h += planCard();
     if (S.inbox && S.inbox.length) h += section('Inbox', S.inbox.length) + '<div class="list">' + S.inbox.map(function (t) {
       return '<div class="item thought" data-id="' + esc(t.id) + '"><p>' + esc(t.text) + '</p><div class="actions">' +
         '<button class="btn sm" data-ia="project">Make it a project</button>' +
@@ -536,6 +550,12 @@ document.addEventListener('click', function (e) {
   document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  var pl = e.target.closest('[data-plan]');
+  if (pl) {
+    PLAN = false;
+    if (pl.dataset.plan === 'save') call('planTomorrow', [$('#plan-pick').value, $('#plan-step').value.trim()], 'Saved. It\'s first up next time. Rest well.'); else render();
+    return;
+  }
   if (e.target.closest('[data-gnew]')) { goalEdit(e.target.closest('[data-gnew]'), 'add'); return; }
   var gc = e.target.closest('[data-goal]'), ga = gc && e.target.closest('[data-g], [data-a], [data-edit]');
   if (ga) {
@@ -586,7 +606,11 @@ function sourceRow(id, label) {
 }
 function renderSettings() {
   var s = SET, hours = '', t = s.focusTimes.concat(['', '', '']).slice(0, 3);
-  for (var i = 0; i < 24; i++) hours += '<option value="' + i + '"' + (i === s.morningHour ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>';
+  var evening = '<option value=""' + (s.eveningHour == null ? ' selected' : '') + '>Off</option>';
+  for (var i = 0; i < 24; i++) {
+    hours += '<option value="' + i + '"' + (i === s.morningHour ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>';
+    evening += '<option value="' + i + '"' + (i === s.eveningHour ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>';
+  }
   var sw = function (name, label, hint) { return setRow(label, hint, '<input type="checkbox" name="' + name + '"' + (s[name] ? ' checked' : '') + '>'); };
   var num = function (name, min, max) { return '<input class="field n" type="number" inputmode="numeric" name="' + name + '" min="' + min + '" max="' + max + '" value="' + esc(s[name]) + '">'; };
   $('#settings').innerHTML = '<button class="txt" data-set="close">← Back</button><h1>Settings</h1>' +
@@ -596,6 +620,9 @@ function renderSettings() {
     setRow('Block length', '15 to 120 minutes', num('focusMinutes', 15, 120)) +
     setRow('Morning check-in', 'When the email, push and blocks arrive', '<select class="field" name="morningHour">' + hours + '</select>') + '</div>' +
     section('Morning nudges') + '<div class="list">' + sw('email', 'Email digest') + sw('push', 'Phone push') + sw('blocks', 'Calendar focus blocks') + '</div>' +
+    section('Rhythms') + '<div class="list">' +
+    setRow('Evening wrap-up', 'A push to pick tomorrow\'s first step', '<select class="field" name="eveningHour">' + evening + '</select>') +
+    sw('weekly', 'Sunday review email', 'Wins of the week and ideas for the next') + '</div>' +
     section('Going quiet') + '<div class="list">' +
     setRow('Active for', 'Days since you last touched it', num('activeDays', 1, 60)) +
     setRow('Quiet after', 'Days before it shows in "Going quiet"', num('dormantDays', 2, 365)) + '</div>' +
@@ -635,6 +662,7 @@ function settingsAction(el) {
       focusTimes: [].map.call(f.querySelectorAll('[name=time]'), function (i) { return i.value; }).filter(String),
       focusMinutes: v('focusMinutes').value, morningHour: v('morningHour').value,
       email: v('email').checked, push: v('push').checked, blocks: v('blocks').checked,
+      eveningHour: v('eveningHour').value, weekly: v('weekly').checked,
       activeDays: v('activeDays').value, dormantDays: v('dormantDays').value,
       githubUser: v('githubUser').value, githubToken: v('githubToken').value
     }], 'Saved');

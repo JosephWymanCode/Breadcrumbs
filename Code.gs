@@ -1,5 +1,6 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
+//   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
 var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal', 'skipDate', 'snoozeUntil', 'snoozedAt'];
@@ -9,6 +10,7 @@ var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function low_(k) { return String(prop_(k) || '').trim().toLowerCase(); } // settings typed by hand: "Off" = "off"
 function sheet_(name) { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(name); }
 function today_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function appUrl_() { return ScriptApp.getService().getUrl() + '?k=' + prop_('SECRET'); }
@@ -35,7 +37,10 @@ function setup() {
 function installTriggers_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('morning').timeBased().atHour(settings_().morningHour).everyDays(1).create();
+  var s = settings_();
+  ScriptApp.newTrigger('morning').timeBased().atHour(s.morningHour).everyDays(1).create();
+  if (s.eveningHour != null) ScriptApp.newTrigger('evening').timeBased().atHour(s.eveningHour).everyDays(1).create();
+  if (s.weekly) ScriptApp.newTrigger('weekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(s.morningHour).create();
 }
 
 // ---------- settings ----------
@@ -46,7 +51,8 @@ function settings_() {
     focusTimes: String(p.FOCUS_TIMES || '').split(',').map(function (t) { return t.trim(); }).filter(String),
     focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
     email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
-    activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || ''
+    activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || '',
+    eveningHour: hourFrom(p.EVENING_TIME, 18), weekly: String(p.WEEKLY || '').trim().toLowerCase() !== 'off' // null hour = evening push off
   };
 }
 
@@ -70,11 +76,12 @@ function saveSettings(k, o) {
   props.setProperties({
     FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
     SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
-    ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser
+    ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser,
+    EVENING_TIME: s.eveningHour == null ? 'off' : ('0' + s.eveningHour).slice(-2) + ':00', WEEKLY: on(s.weekly)
   });
   if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
   else if (o && o.clearToken) props.deleteProperty('GITHUB_TOKEN');
-  if (s.morningHour !== before.morningHour) installTriggers_();
+  if (s.morningHour !== before.morningHour || s.eveningHour !== before.eveningHour || s.weekly !== before.weekly) installTriggers_();
   return getSettings(k);
 }
 
@@ -257,6 +264,7 @@ function doGet(e) {
   if ((e.parameter || {}).k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
   var t = HtmlService.createTemplateFromFile('Index');
   t.k = prop_('SECRET');
+  t.plan = e.parameter.plan === 'tomorrow' ? 'tomorrow' : ''; // evening push opens the "Tomorrow, start with" card
   return t.evaluate().setTitle('Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -339,6 +347,21 @@ function act(k, action, key, arg) {
   return getState(k);
 }
 
+// Evening card: pin a project for tomorrow, optionally with its tiny first step.
+function planTomorrow(k, key, step) {
+  check_(k);
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS), p = findByKey(projects, key);
+    if (!p || p.state === 'ignored' || p.state === 'done') return;
+    p.state = 'kept'; // picking a parked or new project brings it back
+    p.focusDate = planDay(prop_('QUIET_DAYS'), today_());
+    p.snoozeUntil = ''; p.skipDate = ''; // a pin wakes it, like Pin for today
+    if (step) planStep(p, String(step).slice(0, 200), new Date());
+    writeProjects_(projects);
+  });
+  return getState(k);
+}
+
 // A project's last 10 activity rows, newest first. Reads the whole Activity sheet (getState only loads 2 days).
 function getTrail(k, key) {
   check_(k);
@@ -376,17 +399,23 @@ function addProject(k, name) {
   return getState(k);
 }
 
-// ---------- morning nudges ----------
+// ---------- nudges ----------
+function push_(text, click, tags) {
+  var topic = prop_('NTFY_TOPIC');
+  if (topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
+    method: 'post', payload: text, muteHttpExceptions: true,
+    headers: { Title: 'Breadcrumbs', Click: click, Tags: tags }
+  });
+}
+
 function morning() {
   hourly(); // fresh data first
   var s = settings_(), v = getState(prop_('SECRET')), d = digestText(v, appUrl_());
-  if (s.email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
+  var quiet = isQuietDay(prop_('QUIET_DAYS'), today_());
+  if (s.email && (!quiet || low_('QUIET_EMAIL') !== 'yes')) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
+  if (quiet) return; // quiet day: no push, no calendar blocks
 
-  var topic = prop_('NTFY_TOPIC');
-  if (s.push && topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
-    method: 'post', payload: d.push, muteHttpExceptions: true,
-    headers: { Title: 'Breadcrumbs', Click: appUrl_(), Tags: 'dart' }
-  });
+  if (s.push) push_(d.push, appUrl_(), 'dart');
 
   if (!s.blocks) return;
   var cal = CalendarApp.getDefaultCalendar(), day = today_();
@@ -400,4 +429,27 @@ function morning() {
       description: (p.nextStep ? 'Next: ' + p.nextStep : 'Left off: ' + (p.leftOff || '?')) + '\n' + appUrl_() + '\n' + TAG
     });
   });
+}
+
+function evening() {
+  var day = today_(), tz = Session.getScriptTimeZone();
+  if (!settings_().push || isQuietDay(prop_('QUIET_DAYS'), day)) return;
+  hourly(); // fresh data first
+  var acts = readRows_('Activity', ACT_COLS).filter(function (a) { // "today" = this calendar day, not the last 24h
+    return +new Date(a.time) > Date.now() - DAY_MS && Utilities.formatDate(new Date(a.time), tz, 'yyyy-MM-dd') === day;
+  });
+  configure(settings_());
+  var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day);
+  push_(eveningText(v), appUrl_() + '&tab=today&plan=tomorrow', 'crescent_moon');
+}
+
+function weekly() {
+  if (!settings_().weekly) return;
+  if (isQuietDay(prop_('QUIET_DAYS'), today_()) && low_('QUIET_EMAIL') === 'yes') return;
+  hourly(); // fresh data first
+  var since = Date.now() - 8 * DAY_MS; // the week plus a day of slack; getState reads only 2
+  var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
+  configure(settings_());
+  var w = weeklyText(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), w.subject, w.text + '\n\n' + appUrl_());
 }
