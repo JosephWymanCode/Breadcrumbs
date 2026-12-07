@@ -21,7 +21,7 @@
   * { box-sizing:border-box; }
   html { -webkit-text-size-adjust:100%; }
   body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
-  main { max-width:560px; margin:0 auto; padding:calc(20px + env(safe-area-inset-top)) 20px 120px; }
+  main { max-width:560px; margin:0 auto; padding:calc(20px + env(safe-area-inset-top)) 20px 160px; }
   button, select, input { font:inherit; color:inherit; }
   :focus-visible { outline:2px solid var(--amber); outline-offset:2px; border-radius:8px; }
 
@@ -51,6 +51,25 @@
   .next { display:inline-flex; align-items:center; gap:6px; margin-top:10px; max-width:100%; padding:6px 12px; min-height:34px; border:0; border-radius:99px; background:var(--amber-soft); color:var(--amber-ink); font-size:14px; font-weight:550; cursor:pointer; text-align:left; }
   .next.empty { background:transparent; color:var(--faint); font-weight:450; padding-left:0; }
   .next.empty:hover { color:var(--amber-ink); }
+  /* micro-steps */
+  .nextrow { display:flex; align-items:center; gap:4px; margin:10px 0 0 -8px; }
+  .nextrow .next { margin-top:0; min-width:0; }
+  .cnt { flex:none; color:var(--faint); font-size:13px; margin-left:4px; white-space:nowrap; }
+  .tick { flex:none; width:36px; height:36px; padding:0; border:0; background:none; cursor:pointer; display:grid; place-items:center; }
+  .tick::before { content:""; box-sizing:border-box; width:22px; height:22px; border-radius:50%; border:2px solid var(--amber); display:grid; place-items:center; font-size:13px; font-weight:700; color:#fff; }
+  .tick:hover::before { background:var(--amber-soft); }
+  .tick.on::before { content:"✓"; background:var(--sage); border-color:var(--sage); }
+  .steps { list-style:none; margin:10px 0 0 -8px; padding:0; }
+  .step { display:flex; align-items:center; gap:4px; min-height:40px; }
+  .stxt { flex:1; min-width:0; min-height:36px; padding:4px 0; border:0; background:none; text-align:left; font-size:15px; cursor:pointer; overflow-wrap:anywhere; }
+  .step.first .stxt { font-weight:600; color:var(--amber-ink); }
+  .step.done .stxt { color:var(--mute); text-decoration:line-through; text-decoration-color:var(--faint); }
+  .step .txt { flex:none; font-size:13px; padding:0 6px; }
+  .step .menu summary { margin:0; }
+  .donel > summary { list-style:none; cursor:pointer; color:var(--mute); font-size:14px; min-height:36px; line-height:36px; padding-left:8px; }
+  .donel > summary::-webkit-details-marker { display:none; }
+  .steps + .next.empty, .steps + input.inline { margin-top:4px; }
+  .list:has(.menu[open]) { overflow:visible; }
   input.inline { width:100%; margin-top:10px; padding:9px 12px; border:1.5px solid var(--amber); border-radius:12px; background:var(--card); font-size:15px; outline:none; }
 
   /* buttons */
@@ -89,6 +108,8 @@
   .body .left { margin-top:0; }
 
   .src { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:var(--line); color:var(--mute); }
+  .thought { display:block; padding:12px 14px 12px 16px; } .thought p { margin:0; overflow-wrap:anywhere; } .thought .actions { margin-top:8px; }
+  select.attach { flex:1; min-width:0; max-width:100%; min-height:36px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
   select.merge { width:100%; margin-top:10px; min-height:40px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
 
   /* breadcrumb trail */
@@ -123,6 +144,14 @@
 
   #toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:20; transform:translate(-50%, 12px); max-width:calc(100% - 40px); padding:10px 16px; border-radius:14px; background:var(--ink); color:var(--bg); font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
+
+  /* quick capture: + button, and a one-line box above the tab bar */
+  #cap { position:fixed; right:max(16px, calc(50% - 264px)); bottom:calc(84px + env(safe-area-inset-bottom)); z-index:15; width:56px; height:56px; border:0; border-radius:50%; background:var(--amber); color:#fff; display:grid; place-items:center; cursor:pointer; box-shadow:0 6px 20px rgba(40,25,10,.25); transition:transform .2s; }
+  #toast.show ~ #cap { transform:translateY(-60px); } /* step aside so the toast stays readable */
+  #capbox { position:fixed; left:12px; right:12px; bottom:calc(80px + env(safe-area-inset-bottom)); z-index:15; max-width:536px; margin:0 auto; display:flex; gap:6px; align-items:center; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:var(--r); box-shadow:0 8px 30px rgba(40,25,10,.18); }
+  #capbox[hidden], #cap[hidden], body.in-settings #cap, body.in-settings #capbox { display:none; }
+  #capbox input { flex:1; min-width:0; min-height:44px; padding:0 12px; border:1.5px solid var(--amber); border-radius:12px; background:var(--bg); font-size:16px; outline:none; }
+  #capbox:not([hidden]) ~ #toast { bottom:calc(150px + env(safe-area-inset-bottom)); }
 
   /* settings (a screen of its own, opened from the gear) */
   .gear { margin-left:auto; width:40px; height:40px; display:grid; place-items:center; border:0; border-radius:12px; background:none; color:var(--mute); cursor:pointer; }
@@ -172,14 +201,22 @@
   <button data-tab="projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>Projects</button>
   <button data-tab="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>New</button>
 </nav>
+<form id="capbox" hidden autocomplete="off">
+  <input id="capin" maxlength="300" placeholder="What's on your mind?" aria-label="Capture a thought" enterkeyhint="enter">
+  <button class="btn sm primary">Save</button>
+  <button type="button" class="txt" id="capx" aria-label="Close">✕</button>
+</form>
 <div id="toast" role="status"></div>
+<button id="cap" aria-label="Capture a thought"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <script>
 var K = '<?= k ?>', S = null, TAB = 'today';
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
-  revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved',
+  revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved', 'step-done': 'Nice. On to the next one.',
+  project: 'It\'s a project now', attach: 'Added as a step', done: 'Cleared',
   finish: 'Finished! That\'s a real one.', reopen: 'Reopened. Welcome back.', settle: 'Still done. Nice.' };
+var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
 var TRAIL = {}; // key -> activity rows, cleared on every render
 
 function toast(msg) {
@@ -191,29 +228,48 @@ function call(fn, args, done) {
   $('#app').classList.add('busy');
   var r = google.script.run
     .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done); })
-    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); toast('Couldn\'t save: ' + e.message); });
+    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); ADDING = null; if (S) render(); toast('Couldn\'t save: ' + e.message); });
   r[fn].apply(r, [K].concat(args || []));
 }
-function act(action, key, arg) { call('act', [action, key, arg == null ? '' : arg], DONE[action]); }
+function act(action, key, arg, msg) { call('act', [action, key, arg == null ? '' : arg], msg != null ? msg : DONE[action]); }
 
 function age(d) {
   if (d == null || d > 99999) return 'never';
   return d === 0 ? 'today' : d < 14 ? d + 'd' : d < 60 ? Math.floor(d / 7) + 'w' : Math.floor(d / 30) + 'mo';
 }
-function src(key) { return { gh: 'GitHub', drive: 'Drive', pc: 'PC' }[String(key).split(':')[0]] || ''; }
+function src(key) { return { gh: 'GitHub', drive: 'Drive', pc: 'PC', me: 'You added' }[String(key).split(':')[0]] || ''; }
 function title(p) { return p.link ? '<a href="' + esc(p.link) + '" target="_blank" rel="noopener">' + esc(p.name) + '</a>' : esc(p.name); }
 function meta(p) {
   return '<div class="meta"><span class="dot s-' + esc(p.status) + '"></span>' + esc(p.status === 'parked' ? 'parked' : age(p.days)) +
     (src(p.key) ? ' · ' + src(p.key) : '') + '</div>';
 }
 function left(p) { return p.leftOff ? '<p class="left">↳ ' + esc(p.leftOff) + '</p>' : ''; }
+function tick(s) {
+  return '<button class="tick' + (s.done ? ' on' : '') + '" data-a="step-done" data-arg="' + esc(s.id) + '"' + (s.done ? ' data-msg=""' : '') +
+    ' aria-label="' + (s.done ? 'Not done yet: ' : 'Done: ') + esc(s.text) + '"></button>';
+}
 function next(p) {
-  return p.nextStep ? '<button class="next" data-edit="note">→ ' + esc(p.nextStep) + '</button>'
-    : '<button class="next empty" data-edit="note">+ tiny next step</button>';
+  var st = p.steps || [], open = st.filter(function (s) { return !s.done; });
+  if (!open.length) return '<button class="next empty" data-edit="note">+ tiny next step</button>';
+  return '<div class="nextrow">' + tick(open[0]) + '<button class="next" data-edit="note">→ ' + esc(open[0].text) + '</button>' +
+    (st.length > 1 ? '<span class="cnt">' + (st.length - open.length + 1) + ' of ' + st.length + '</span>' : '') + '</div>';
+}
+function stepList(p) {
+  var st = p.steps || [], open = st.filter(function (s) { return !s.done; }), done = st.filter(function (s) { return s.done; });
+  var li = function (s, i) {
+    return '<li class="step' + (s.done ? ' done' : i === 0 ? ' first' : '') + '">' + tick(s) +
+      '<button class="stxt" data-edit="step-edit" data-arg="' + esc(s.id) + '">' + esc(s.text) + '</button>' +
+      (!s.done && i > 0 ? '<button class="txt" data-a="step-top" data-arg="' + esc(s.id) + '">↑ do first</button>' : '') +
+      (s.done ? '' : menu([['step-del', 'Delete step', s.id]])) + '</li>';
+  };
+  return (st.length ? '<ul class="steps">' + open.map(li).join('') +
+    (done.length ? '<li><details class="donel"><summary>✓ ' + done.length + ' done</summary><ul class="steps">' + done.map(li).join('') + '</ul></details></li>' : '') +
+    '</ul>' : '') + (st.length >= 30 && !done.length ? '<p class="left">30 steps is the max. Tick or delete one to add more.</p>'
+      : '<button class="next empty" data-edit="step-add">+ add a step</button>');
 }
 function menu(items) {
   return '<details class="menu"><summary aria-label="More actions">⋯</summary><div class="pop">' + items.map(function (i) {
-    return '<button ' + (i[0] === 'rename' ? 'data-edit="rename"' : 'data-a="' + i[0] + '"') + '>' + i[1] + '</button>'; }).join('') + '</div></details>';
+    return '<button ' + (i[0] === 'rename' ? 'data-edit="rename"' : 'data-a="' + i[0] + '"') + (i[2] != null ? ' data-arg="' + esc(i[2]) + '"' : '') + '>' + i[1] + '</button>'; }).join('') + '</div></details>';
 }
 function section(label, n) { return '<h2>' + label + (n != null ? '<span class="count">' + n + '</span>' : '') + '</h2>'; }
 function empty(icon, text) { return '<div class="blank"><span class="big" aria-hidden="true">' + icon + '</span>' + text + '</div>'; }
@@ -231,7 +287,7 @@ function projRow(p) {
   return '<details class="proj" data-key="' + esc(p.key) + '"><summary class="item"><span class="dot s-' + esc(p.status) + '"></span>' +
     '<span class="name">' + esc(p.name) + '</span><span class="age">' + esc(p.status === 'parked' ? '' : age(p.days)) + '</span>' +
     '<svg class="chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></summary>' +
-    '<div class="body">' + meta(p) + left(p) + next(p) + '<div class="actions">' +
+    '<div class="body">' + meta(p) + left(p) + stepList(p) + '<div class="actions">' +
     (resting ? '<button class="btn sm primary" data-a="revive">Revive</button>'
       : '<button class="btn sm" data-a="focus">' + (p.focusDate === S.today ? 'Unpin' : 'Pin for today') + '</button><button class="txt" data-a="park">Park</button>') +
     (p.link ? '<a class="txt" href="' + esc(p.link) + '" target="_blank" rel="noopener" style="line-height:36px">Open ↗</a>' : '') +
@@ -280,6 +336,8 @@ function render() {
   var open = [].map.call(document.querySelectorAll('details.proj[open]'), function (d) { return d.dataset.key; });
   var finOpen = !!document.querySelector('details.fin[open]');
   TRAIL = {};
+  var doneOpen = [].map.call(document.querySelectorAll('details.proj[open] .donel[open]'), function (d) { return d.closest('[data-key]').dataset.key; });
+  var draft = ADDING && document.querySelector('input.inline') ? document.querySelector('input.inline').value : ''; // typed while the last add saved
   $('#app').classList.remove('busy');
   document.querySelectorAll('nav button').forEach(function (b) {
     b.setAttribute('aria-current', b.dataset.tab === TAB ? 'page' : 'false');
@@ -293,6 +351,13 @@ function render() {
   if (TAB === 'today') {
     h += '<div class="date">' + esc(date) + '</div><h1>' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
       '<p class="lede">Pick one. Start with five minutes.</p>';
+    if (S.inbox && S.inbox.length) h += section('Inbox', S.inbox.length) + '<div class="list">' + S.inbox.map(function (t) {
+      return '<div class="item thought" data-id="' + esc(t.id) + '"><p>' + esc(t.text) + '</p><div class="actions">' +
+        '<button class="btn sm" data-ia="project">Make it a project</button>' +
+        (S.projects.length ? '<select class="attach" aria-label="Add to project"><option value="">Add to…</option>' +
+          S.projects.map(function (o) { return '<option value="' + esc(o.key) + '">' + esc(o.name) + '</option>'; }).join('') + '</select>' : '') +
+        '<button class="txt" data-ia="done">Done</button></div></div>';
+    }).join('') + '</div>';
     h += section('Focus');
     h += S.focus.length ? S.focus.map(focusCard).join('') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
@@ -327,47 +392,99 @@ function render() {
           S.projects.map(function (o) { return '<option value="' + esc(o.key) + '">' + esc(o.name) + '</option>'; }).join('') + '</select>' : '') +
         '</article>';
     }).join('') : S.stirred.length ? '' : empty('✨', 'All caught up.<br>New projects appear here when you start them.');
+    h += '<button class="txt" id="addproj">+ Add a project yourself</button>';
   }
   $('#app').innerHTML = h;
   open.forEach(function (k) { var d = document.querySelector('details.proj[data-key="' + CSS.escape(k) + '"]'); if (d) d.open = true; });
+  doneOpen.forEach(function (k) { var d = document.querySelector('details.proj[data-key="' + CSS.escape(k) + '"] .donel'); if (d) d.open = true; });
+  if (ADDING) { var add = document.querySelector('details.proj[open][data-key="' + CSS.escape(ADDING) + '"] [data-edit="step-add"]'); if (add) { startEdit(add, 'step-add', ADDING); $('input.inline').value = draft; } else ADDING = null; }
 }
 
 function project(key) { return S.projects.concat(S.detected).filter(function (x) { return x.key === key; })[0] || {}; }
 
 function startEdit(el, kind, key) {
-  var p = project(key), input = document.createElement('input'), done = false;
+  var p = project(key), input = document.createElement('input'), done = false, step = kind !== 'rename';
+  var id = el.dataset.arg, s = (p.steps || []).filter(function (x) { return x.id === id; })[0] || {};
+  var old = kind === 'note' ? (p.nextStep || '') : kind === 'step-edit' ? s.text : kind === 'step-add' ? '' : p.name;
   input.className = 'inline';
-  input.value = kind === 'note' ? (p.nextStep || '') : p.name;
-  input.placeholder = kind === 'note' ? 'Smallest next step, e.g. "open the file"' : 'Project name';
-  input.setAttribute('aria-label', kind === 'note' ? 'Next step' : 'Project name');
-  input.maxLength = kind === 'note' ? 200 : 80;
-  var finish = function (save) {
+  input.value = old;
+  input.placeholder = kind === 'step-add' ? 'Tiny step, e.g. "open the file". Enter adds another' : step ? 'Smallest next step, e.g. "open the file"' : 'Project name';
+  input.setAttribute('aria-label', kind === 'step-add' ? 'New step' : step ? 'Step' : 'Project name');
+  input.maxLength = step ? 200 : 80;
+  var finish = function (save, more) {
     if (done) return; done = true;
-    var v = input.value.trim(), old = kind === 'note' ? (p.nextStep || '') : p.name;
-    if (save && v !== old && (v || kind === 'note')) act(kind, key, v); else render();
+    var v = input.value.trim();
+    if (kind === 'step-add') { ADDING = save && more && v ? key : null; if (ADDING) input.value = ''; } // Enter keeps the input open for the next one
+    if (!save || v === old || (!v && kind !== 'note')) return render();
+    if (kind === 'step-edit') act(kind, key, { id: id, text: v });
+    else act(kind, key, v, kind === 'step-add' ? '' : undefined);
   };
-  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') finish(true, true); if (e.key === 'Escape') finish(false); });
   input.addEventListener('blur', function () { finish(true); });
   var card = el.closest('[data-key]'), menuEl = el.closest('.menu');
-  if (menuEl) { menuEl.open = false; var n = card.querySelector('[data-edit="note"]'); (n || menuEl).insertAdjacentElement('afterend', input); }
+  if (menuEl) { menuEl.open = false; var n = card.querySelector('.nextrow, [data-edit="note"]'); (n || menuEl).insertAdjacentElement('afterend', input); }
   else el.replaceWith(input);
   input.focus();
 }
+
+// For work with no digital trail ("learn piano"): same inline input as startEdit, creates a kept 'me:' project.
+function startAdd(el) {
+  var input = document.createElement('input'), done = false;
+  input.className = 'inline'; input.maxLength = 80;
+  input.placeholder = 'Project name, e.g. "learn piano"'; input.setAttribute('aria-label', 'New project name');
+  var finish = function (save) {
+    if (done) return; done = true;
+    var v = input.value.trim();
+    if (save && v) call('addProject', [v], 'Added to your projects'); else render();
+  };
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
+  input.addEventListener('blur', function () { finish(true); });
+  el.replaceWith(input);
+  input.focus();
+}
+
+function inboxAct(id, action, arg) { call('inboxAct', [id, action, arg || ''], DONE[action]); }
+
+// Quick capture: clear at once so the next thought can follow; a thought that fails to save is put back.
+function capture(text) {
+  google.script.run.withSuccessHandler(function (s) { S = s; render(); })
+    .withFailureHandler(function (e) { var i = $('#capin'); if (!i.value) i.value = text; toast('Couldn\'t save: ' + e.message); })
+    .capture(K, text);
+}
+function capOpen(open) {
+  $('#capbox').hidden = !open; $('#cap').hidden = open;
+  if (open) $('#capin').focus(); else $('#capin').placeholder = 'What\'s on your mind?';
+}
+$('#cap').addEventListener('click', function () { capOpen(true); });
+$('#capx').addEventListener('click', function () { capOpen(false); });
+$('#capin').addEventListener('keydown', function (e) { if (e.key === 'Escape') capOpen(false); });
+$('#capbox').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var i = $('#capin'), v = i.value.trim();
+  i.focus();
+  if (!v) return;
+  i.value = ''; i.placeholder = 'Saved. Next thought?';
+  capture(v);
+});
 
 document.addEventListener('click', function (e) {
   document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  if (e.target.id === 'addproj') { startAdd(e.target); return; }
+  var ia = e.target.closest('[data-ia]');
+  if (ia) { inboxAct(ia.closest('[data-id]').dataset.id, ia.dataset.ia); return; }
   var st = e.target.closest('[data-set]');
   if (st) { e.preventDefault(); settingsAction(st); return; }
   var c = e.target.closest('[data-key]'); if (!c) return;
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
-  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key); }
+  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg, a.dataset.msg); }
 });
 document.addEventListener('toggle', function (e) { if (e.target.matches('details.proj') && e.target.open) loadTrail(e.target); }, true);
 document.addEventListener('change', function (e) {
+  if (e.target.classList.contains('attach') && e.target.value) inboxAct(e.target.closest('[data-id]').dataset.id, 'attach', e.target.value);
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
 });
 // ---------- settings ----------

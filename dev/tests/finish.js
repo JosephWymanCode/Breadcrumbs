@@ -35,6 +35,12 @@ assert.strictEqual(G.getTrail(k, 'nope').length, 0);
 s = G.act(k, 'settle', 'gh:breadcrumbs');
 assert.strictEqual(s.stirred.length, 0);
 assert.strictEqual(proj('gh:breadcrumbs').state, 'done');
+
+// ticking a step on a finished project is activity like any other: it stirs, it doesn't reopen
+s = G.act(k, 'step-done', 'gh:breadcrumbs', { id: '1', done: true }); // seed's nextStep migrates to step 1
+assert.strictEqual(proj('gh:breadcrumbs').state, 'done');
+assert.strictEqual(s.stirred[0].key, 'gh:breadcrumbs');
+assert(!s.projects.some(p => p.key === 'gh:breadcrumbs'), 'finished stays out of the project list (and the Add to / merge selects)');
 s = G.act(k, 'reopen', 'gh:breadcrumbs');
 assert.strictEqual(proj('gh:breadcrumbs').state, 'kept');
 assert.strictEqual(proj('gh:breadcrumbs').doneDate, '');
