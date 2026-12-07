@@ -49,6 +49,16 @@ run('a11y', async ({ page, shot, state }) => {
   await page.keyboard.press('Escape');
   assert(!(await page.locator('#keys').evaluate(d => d.open)), 'Escape closes it');
 
+  // gear -> settings gets focus; Escape closes it and focus returns to the gear
+  await page.locator('.gear').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#settings h1');
+  await page.waitForFunction(() => document.activeElement.matches('#settings h1'));
+  await shot('settings');
+  await page.keyboard.press('Escape');
+  assert(!(await page.evaluate(() => document.body.classList.contains('in-settings'))), 'Escape closes settings');
+  assert(await page.evaluate(() => document.activeElement.matches('.gear')), 'focus back on the gear');
+
   // getState fails -> friendly error card -> Try again recovers
   await page.route('**/rpc/getState', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'Sheet unavailable' }) }));
   await page.reload();
