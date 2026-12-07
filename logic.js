@@ -128,6 +128,34 @@ function mergeInto(projects, fromKey, intoKey) {
   return true;
 }
 
+// Projects you add yourself get a 'me:' key. No collector makes 'me:' keys, so they're never re-detected or recreated.
+function uniqueKey(projects, name) {
+  var slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '') || 'project';
+  var key = 'me:' + slug, n = 1;
+  while (findByKey(projects, key)) key = 'me:' + slug + '-' + (++n);
+  return key;
+}
+
+// A kept project you added by hand (work with no digital trail), touched now so it shows as active. null if the name is empty.
+function addManual(projects, name, now) {
+  name = String(name == null ? '' : name).trim().slice(0, 80);
+  if (!name) return null;
+  var p = { key: uniqueKey(projects, name), name: name, aliases: '', state: 'kept', lastTouched: new Date(now).toISOString(), leftOff: '', nextStep: '', focusDate: '', link: '' };
+  projects.push(p);
+  return p;
+}
+
+// An inbox thought becomes a project ('project'), a project's next step ('attach', arg = key), or is cleared ('done').
+// Marks it done and returns true, or returns false if nothing changed.
+function applyInbox(projects, item, action, arg, now) {
+  if (!item || item.state !== 'open') return false;
+  if (action === 'project') { if (!addManual(projects, item.text, now)) return false; }
+  else if (action === 'attach') { var p = findByKey(projects, arg); if (!p) return false; stepAction(p, 'step-add', item.text, now); }
+  else if (action !== 'done') return false;
+  item.state = 'done';
+  return true;
+}
+
 // ---------- micro-steps ----------
 var STEPS_MAX = 30, STEP_LEN = 200;
 function stepText(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, STEP_LEN); }
@@ -202,7 +230,7 @@ function decorate(p, now) {
   return o;
 }
 
-function buildView(projects, activity, now, today) {
+function buildView(projects, activity, now, today, inbox) {
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -219,7 +247,8 @@ function buildView(projects, activity, now, today) {
     projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
     quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
-    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; })
+    wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
+    inbox: (inbox || []).filter(function (i) { return i.state === 'open'; }).reverse() // newest first
   };
 }
 
@@ -295,6 +324,26 @@ function selfTest() {
   Q[4].focusDate = '';
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
+  assert(v2.inbox.length === 0, 'inbox defaults to empty');
+
+  var M = [{ key: 'me:learn-piano', name: 'x', aliases: '', state: 'kept' }];
+  assert(uniqueKey(M, 'Learn Piano!') === 'me:learn-piano-2', 'manual key is unique');
+  assert(uniqueKey(M, '学习') === 'me:project', 'non-latin name still gets a key');
+  var mp = addManual(M, '  Learn piano  ', now);
+  assert(mp && mp.key === 'me:learn-piano-2' && mp.state === 'kept' && statusFor(mp, now) === 'active', 'manual project is kept and active');
+  assert(addManual(M, '   ', now) === null && M.length === 2, 'empty name adds nothing');
+  assert(addManual(M, new Array(200).join('a'), now).name.length === 80, 'name capped at 80');
+  applyActivity(M, { time: ago(0), source: 'pc', key: 'pc:learn piano', name: 'Learn piano', detail: 'edited scales.txt' });
+  assert(M.length === 3 && findByKey(M, 'pc:learn piano') === mp && mp.state === 'kept', 'collector with the same name joins the manual project');
+
+  var I = [{ id: '1', text: 'call the vet', state: 'open' }, { id: '2', text: 'buy strings', state: 'open' }, { id: '3', text: 'old', state: 'done' }];
+  assert(buildView(M, [], now, '2026-12-04', I).inbox.map(function (i) { return i.id; }).join() === '2,1', 'inbox = open thoughts, newest first');
+  assert(applyInbox(M, I[0], 'project', '', now) && I[0].state === 'done' && findByKey(M, 'me:call-the-vet').state === 'kept', 'thought becomes a project');
+  assert(!applyInbox(M, I[0], 'done', '', now), 'a done thought cannot be used twice');
+  assert(!applyInbox(M, I[1], 'attach', 'nope', now) && I[1].state === 'open', 'attach to a missing project does nothing');
+  assert(applyInbox(M, I[1], 'attach', mp.key, now) && mp.nextStep === 'buy strings', 'thought becomes a next step');
+  assert(applyInbox(M, { id: '5', text: 'tune it', state: 'open' }, 'attach', mp.key, now) && mp.nextStep === 'buy strings' && stepsOf(mp).length === 2, 'attaching keeps the current next step and adds a step');
+  assert(!applyInbox(M, { id: '4', text: 'x', state: 'open' }, 'bogus', '', now), 'unknown action does nothing');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
 
   // micro-steps
@@ -349,4 +398,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, stepsOf: stepsOf, stepAction: stepAction, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, selfTest: selfTest };

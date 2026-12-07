@@ -3,6 +3,7 @@
 
 var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
+var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
@@ -264,7 +265,7 @@ function getState(k) {
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
   configure(settings_());
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_(), readRows_('Inbox', INBOX_COLS));
 }
 
 function act(k, action, key, arg) {
@@ -287,6 +288,36 @@ function act(k, action, key, arg) {
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
     writeProjects_(projects);
+  });
+  return getState(k);
+}
+
+// Quick capture: a thought goes to the Inbox sheet in one step.
+function capture(k, text) {
+  check_(k);
+  text = String(text == null ? '' : text).trim().slice(0, 300);
+  if (text) withLock_(function () { appendRows_('Inbox', INBOX_COLS, [{ id: Utilities.getUuid(), time: new Date().toISOString(), text: text, state: 'open' }]); });
+  return getState(k);
+}
+
+// shortcut: done thoughts stay in the sheet and each action rewrites it; prune done rows if it ever gets slow.
+function inboxAct(k, id, action, arg) {
+  check_(k);
+  withLock_(function () {
+    var items = readRows_('Inbox', INBOX_COLS), item = items.filter(function (i) { return i.id === id; })[0];
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (!applyInbox(projects, item, action, arg, new Date())) return;
+    writeProjects_(projects);
+    writeRows_('Inbox', INBOX_COLS, items);
+  });
+  return getState(k);
+}
+
+function addProject(k, name) {
+  check_(k);
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (addManual(projects, name, new Date())) writeProjects_(projects);
   });
   return getState(k);
 }
