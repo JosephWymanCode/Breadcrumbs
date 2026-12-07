@@ -30,11 +30,11 @@ That's it. The setup page also shows how to put Breadcrumbs on your phone's home
 
 ### Optional extras
 
-**GitHub.** Make a token at <https://github.com/settings/tokens> (**Generate new token (classic)**, tick the `repo` box so private repos count too). In the script, go to **Project Settings → Script Properties → Add script property** and add `GITHUB_USER` (your username) and `GITHUB_TOKEN` (the token).
+**GitHub.** Make a token at <https://github.com/settings/tokens> (**Generate new token (classic)**, tick the `repo` box so private repos count too). Open Breadcrumbs, tap the **gear** at the top, and paste your username and the token under **GitHub**.
 
-**Phone push in the morning.** Install the free **ntfy** app (App Store or Google Play), tap **+**, and subscribe to the topic shown on the setup page. Treat the topic name like a password.
+**Phone push in the morning.** Install the free **ntfy** app (App Store or Google Play), tap **+**, and subscribe to the topic shown on the setup page (it's also in Breadcrumbs under the **gear**). Treat the topic name like a password.
 
-**Folders on your computer.** Each folder directly inside a folder you choose (for example, every folder in `Documents/Projects`) counts as one project. You'll need your `/exec` URL and your secret (the part after `?k=` in your personal link).
+**Folders on your computer.** Each folder directly inside a folder you choose (for example, every folder in `Documents/Projects`) counts as one project. The installer asks for a **Web app URL** and a **Secret**: open Breadcrumbs, tap the **gear**, and copy both from the **PC agent** section.
 - **Windows:** copy the `windows` folder to your PC, right-click `install.ps1` and choose **Run with PowerShell**. It checks every 30 minutes. To see what it would send right now: `powershell -File "$env:LOCALAPPDATA\breadcrumbs\track.ps1" -WhatIf`
 - **Mac or Linux:** open Terminal in the `agents` folder and run `sh install.sh`. It checks every 30 minutes (launchd on a Mac, cron on Linux), and you can run it again any time to change the folders. To see what it would send right now: `sh ~/.config/breadcrumbs/track.sh --dry-run`
 
@@ -54,10 +54,10 @@ You opened the plain `/exec` URL after setup was already done, or the link is mi
 Breadcrumbs looks for new work once an hour, and only at things you've touched in the last 2 weeks. To check right now: in the editor, choose `hourly` in the function menu at the top and click **Run**. Note that emails and meetings never create projects by themselves; only GitHub repos, Drive folders and computer folders do.
 
 **No push arriving on my phone**
-Pushes come once a day, around 7am. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also `NTFY_TOPIC` in **Script Properties**), and that notifications for ntfy are turned on in your phone's settings.
+Pushes come once a day, around 7am. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
 
 **Calendar focus blocks are missing**
-They're made at about 7am, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. A block is skipped if you already have something in that slot. To change the times, edit `FOCUS_TIMES` in **Script Properties** (for example `09:30,13:00`).
+They're made each morning, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. A block is skipped if you already have something in that slot. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
 
 **Times or "today" are off by some hours**
 The script's time zone is wrong. Go to **Project Settings**, pick your **Time zone**, and save. (It's the `timeZone` line in `appsscript.json` too.)
@@ -66,7 +66,7 @@ The script's time zone is wrong. Go to **Project Settings**, pick your **Time zo
 Your copy is already running. Use your personal link (see "Not found" above). If you really want to start over, run `setup` from the editor: it keeps your Sheet and link and resets the hourly and morning runs.
 
 **The computer agent isn't sending anything**
-Run the "see what it would send" command above. If it lists nothing, the folders haven't changed since the last check, or the folder path is wrong. If sending fails with "forbidden", the secret doesn't match: run the installer again.
+Run the "see what it would send" command above. If it lists nothing, the folders haven't changed since the last check, or the folder path is wrong. If sending fails with "forbidden", the secret doesn't match: copy it again from the **gear** screen and run the installer again.
 
 ## FAQ
 
@@ -91,7 +91,7 @@ Yes. Open your personal link and add it to your home screen. The setup page show
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy.
+Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds and your GitHub login, and to see when each source last worked. A focus block is skipped if that slot is already busy.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 
