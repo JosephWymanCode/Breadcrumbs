@@ -1,12 +1,17 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
+//   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
+//   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal', 'skipDate', 'snoozeUntil', 'snoozedAt'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
+var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
+var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 var HOURLY_BUDGET_MS = 4 * 60000; // Apps Script stops a run at 6 minutes; leave room to save
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function low_(k) { return String(prop_(k) || '').trim().toLowerCase(); } // settings typed by hand: "Off" = "off"
 function sheet_(name) { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(name); }
 function tz_() { return prop_('TZ') || Session.getScriptTimeZone(); } // the user's calendar zone, not appsscript.json's
 function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
@@ -20,7 +25,7 @@ function setup() {
     ss.insertSheet('Activity');
     props.setProperty('SHEET_ID', ss.getId());
   }
-  [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
+  [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
   try { props.setProperty('TZ', CalendarApp.getDefaultCalendar().getTimeZone()); } catch (e) { console.error('TZ: ' + e); }
@@ -42,7 +47,10 @@ function rotateSecret() {
 function installTriggers_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('morning').timeBased().atHour(settings_().morningHour).everyDays(1).inTimezone(tz_()).create();
+  var s = settings_(), tz = tz_(); // the user's zone, so 7am means their 7am
+  ScriptApp.newTrigger('morning').timeBased().atHour(s.morningHour).everyDays(1).inTimezone(tz).create();
+  if (s.eveningHour != null) ScriptApp.newTrigger('evening').timeBased().atHour(s.eveningHour).everyDays(1).inTimezone(tz).create();
+  if (s.weekly) ScriptApp.newTrigger('weekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(s.morningHour).inTimezone(tz).create();
 }
 
 // ---------- settings ----------
@@ -53,7 +61,9 @@ function settings_() {
     focusTimes: String(p.FOCUS_TIMES || '').split(',').map(function (t) { return t.trim(); }).filter(String),
     focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
     email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
-    activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || ''
+    activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || '',
+    bodyDoubleUrl: p.BODY_DOUBLE_URL || '',
+    eveningHour: hourFrom(p.EVENING_TIME, 18), weekly: String(p.WEEKLY || '').trim().toLowerCase() !== 'off' // null hour = evening push off
   };
 }
 
@@ -77,11 +87,13 @@ function saveSettings(k, o) {
   props.setProperties({
     FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
     SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
-    ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser
+    ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser,
+    BODY_DOUBLE_URL: s.bodyDoubleUrl,
+    EVENING_TIME: s.eveningHour == null ? 'off' : ('0' + s.eveningHour).slice(-2) + ':00', WEEKLY: on(s.weekly)
   });
   if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
   else if (o && o.clearToken) props.deleteProperty('GITHUB_TOKEN');
-  if (s.morningHour !== before.morningHour) installTriggers_();
+  if (s.morningHour !== before.morningHour || s.eveningHour !== before.eveningHour || s.weekly !== before.weekly) installTriggers_();
   return getSettings(k);
 }
 
@@ -292,6 +304,7 @@ function doGet(e) {
   if ((e.parameter || {}).k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
   var t = HtmlService.createTemplateFromFile('Index');
   t.k = prop_('SECRET');
+  t.plan = e.parameter.plan === 'tomorrow' ? 'tomorrow' : ''; // evening push opens the "Tomorrow, start with" card
   return t.evaluate().setTitle('Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -301,8 +314,57 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
-  configure(settings_());
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  var s = settings_();
+  configure(s);
+  var day = today_(), e = {};
+  try { e = JSON.parse(prop_('ENERGY') || '{}') || {}; } catch (x) {}
+  var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
+    { energy: e.date === day ? e.level : 'normal' });
+  v.bodyDoubleUrl = s.bodyDoubleUrl;
+  return v;
+}
+
+// Focus timer: a finished session counts as activity, so it shows in Done and keeps the project warm.
+function logSession(k, key, minutes) {
+  check_(k);
+  var n = sessionMinutes(minutes);
+  if (n && findByKey(readRows_('Projects', PROJ_COLS), key)) // never create a project from the page
+    ingest_([{ time: new Date().toISOString(), source: 'timer', key: key, detail: 'focused ' + n + ' min', link: '' }]);
+  return getState(k);
+}
+
+// Today's energy ('low' | 'normal'); it resets to normal tomorrow.
+function setEnergy(k, level) {
+  check_(k);
+  PropertiesService.getScriptProperties().setProperty('ENERGY', JSON.stringify({ date: today_(), level: level === 'low' ? 'low' : 'normal' }));
+  return getState(k);
+}
+
+// add: arg = name or {name, why, emoji}. rename/why/emoji: arg = new value. delete: also unlinks its projects.
+function goalAct(k, action, id, arg) {
+  check_(k);
+  withLock_(function () {
+    var goals = readRows_('Goals', GOAL_COLS), g = goals.filter(function (x) { return x.id === id; })[0];
+    var o = arg && typeof arg === 'object' ? arg : { name: arg }, s = String(o.name == null ? '' : o.name).trim();
+    if (action === 'add') {
+      var name = String(o.name || '').trim().slice(0, 60);
+      if (name) appendRows_('Goals', GOAL_COLS, [{ id: Utilities.getUuid().slice(0, 8), name: name, why: String(o.why || '').trim().slice(0, 200),
+        emoji: goalEmoji(o.emoji), created: new Date().toISOString() }]);
+      return;
+    }
+    if (!g) return;
+    if (action === 'rename' && s) g.name = s.slice(0, 60);
+    if (action === 'why') g.why = s.slice(0, 200);
+    if (action === 'emoji') g.emoji = goalEmoji(s);
+    if (action === 'delete') {
+      goals.splice(goals.indexOf(g), 1);
+      var projects = readRows_('Projects', PROJ_COLS);
+      projects.forEach(function (p) { if (p.goal === id) p.goal = ''; });
+      writeProjects_(projects);
+    }
+    writeRows_('Goals', GOAL_COLS, goals);
+  });
+  return getState(k);
 }
 
 function act(k, action, key, arg) {
@@ -313,26 +375,123 @@ function act(k, action, key, arg) {
     if (action === 'keep' || action === 'revive') p.state = 'kept';
     if (action === 'ignore') p.state = 'ignored';
     if (action === 'park') p.state = 'parked';
-    if (action === 'revive' || action === 'focus') p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_();
-    if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
+    if (action === 'revive' || action === 'focus') { p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_(); p.snoozeUntil = ''; p.skipDate = ''; }
+    var open = p.state !== 'done'; // finished projects are never in focus, so there is nothing to set aside
+    if (action === 'skip' && open) { p.skipDate = today_(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'snooze' && open) { var n = parseInt(arg, 10); n = isNaN(n) ? 7 : Math.min(Math.max(n, 1), 365); p.snoozeUntil = addDays(today_(), n); p.snoozedAt = new Date().toISOString(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'unsnooze') p.snoozeUntil = '';
+    if (action === 'note' || String(action).indexOf('step-') === 0) {
+      var now = new Date(), done = stepAction(p, action, arg, now);
+      if (done) { // a ticked step is a win: touch the project and log it like any other activity
+        var a = { time: now.toISOString(), source: 'step', key: p.key, detail: 'done: ' + done, link: '' };
+        applyActivity(projects, a);
+        appendRows_('Activity', ACT_COLS, [a]);
+      }
+    }
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
+    if (action === 'goal' && (!arg || readRows_('Goals', GOAL_COLS).some(function (g) { return g.id === arg; }))) p.goal = arg ? String(arg) : '';
+    if (action === 'finish') { p.state = 'done'; p.doneDate = today_(); p.stirred = ''; }
+    if (action === 'reopen') { p.state = 'kept'; p.doneDate = ''; p.stirred = ''; }
+    if (action === 'settle') p.stirred = '';
     writeProjects_(projects);
   });
   return getState(k);
 }
 
-// ---------- morning nudges ----------
+// Undo: put back client snapshots of up to 5 project rows. Overwrites by exact key, or re-inserts a row (merge removed it).
+function restore(k, rows) {
+  check_(k);
+  if (!Array.isArray(rows) || !rows.length || rows.length > 5) throw new Error('bad restore');
+  var clean = rows.map(function (r) {
+    if (!r || typeof r !== 'object' || !/^[a-z]+:.+$/.test(String(r.key))) throw new Error('bad restore');
+    var o = {};
+    PROJ_COLS.forEach(function (c) { // only known columns; steps may arrive parsed, the sheet stores JSON
+      if (c in r) o[c] = r[c] == null ? '' : (typeof r[c] === 'object' ? JSON.stringify(r[c]) : String(r[c])).slice(0, 4000);
+    });
+    return o;
+  });
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS);
+    clean.forEach(function (o) {
+      var p = projects.filter(function (x) { return x.key === o.key; })[0]; // exact key: after a merge the old key is only an alias
+      if (!p) { p = {}; PROJ_COLS.forEach(function (c) { p[c] = ''; }); projects.push(p); }
+      for (var c in o) p[c] = o[c];
+    });
+    writeProjects_(projects);
+  });
+  return getState(k);
+}
+
+// Evening card: pin a project for tomorrow, optionally with its tiny first step.
+function planTomorrow(k, key, step) {
+  check_(k);
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS), p = findByKey(projects, key);
+    if (!p || p.state === 'ignored' || p.state === 'done') return;
+    p.state = 'kept'; // picking a parked or new project brings it back
+    p.focusDate = planDay(prop_('QUIET_DAYS'), today_());
+    p.snoozeUntil = ''; p.skipDate = ''; // a pin wakes it, like Pin for today
+    if (step) planStep(p, String(step).slice(0, 200), new Date());
+    writeProjects_(projects);
+  });
+  return getState(k);
+}
+
+// A project's last 10 activity rows, newest first. Reads the whole Activity sheet (getState only loads 2 days).
+function getTrail(k, key) {
+  check_(k);
+  var p = findByKey(readRows_('Projects', PROJ_COLS), key);
+  return p ? trailFor(p, readRows_('Activity', ACT_COLS), 10) : [];
+}
+
+// Quick capture: a thought goes to the Inbox sheet in one step.
+function capture(k, text) {
+  check_(k);
+  text = String(text == null ? '' : text).trim().slice(0, 300);
+  if (text) withLock_(function () { appendRows_('Inbox', INBOX_COLS, [{ id: Utilities.getUuid(), time: new Date().toISOString(), text: text, state: 'open' }]); });
+  return getState(k);
+}
+
+// shortcut: done thoughts stay in the sheet and each action rewrites it; prune done rows if it ever gets slow.
+function inboxAct(k, id, action, arg) {
+  check_(k);
+  withLock_(function () {
+    var items = readRows_('Inbox', INBOX_COLS), item = items.filter(function (i) { return i.id === id; })[0];
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (!applyInbox(projects, item, action, arg, new Date())) return;
+    writeProjects_(projects);
+    writeRows_('Inbox', INBOX_COLS, items);
+  });
+  return getState(k);
+}
+
+function addProject(k, name) {
+  check_(k);
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (addManual(projects, name, new Date())) writeProjects_(projects);
+  });
+  return getState(k);
+}
+
+// ---------- nudges ----------
+function push_(text, click, tags) {
+  var topic = prop_('NTFY_TOPIC');
+  if (topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
+    method: 'post', payload: text, muteHttpExceptions: true,
+    headers: { Title: 'Breadcrumbs', Click: click, Tags: tags }
+  });
+}
+
 function morning() {
   hourly(); // fresh data first
   var s = settings_(), v = getState(prop_('SECRET')), d = digestText(v, appUrl_());
-  if (s.email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
+  var quiet = isQuietDay(prop_('QUIET_DAYS'), today_());
+  if (s.email && (!quiet || low_('QUIET_EMAIL') !== 'yes')) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
+  if (quiet) return; // quiet day: no push, no calendar blocks
 
-  var topic = prop_('NTFY_TOPIC');
-  if (s.push && topic) UrlFetchApp.fetch('https://ntfy.sh/' + topic, {
-    method: 'post', payload: d.push, muteHttpExceptions: true,
-    headers: { Title: 'Breadcrumbs', Click: appUrl_(), Tags: 'dart' }
-  });
+  if (s.push) push_(d.push, appUrl_(), 'dart');
 
   if (!s.blocks) return;
   var cal = CalendarApp.getDefaultCalendar(), day = today_();
@@ -346,4 +505,27 @@ function morning() {
       description: (p.nextStep ? 'Next: ' + p.nextStep : 'Left off: ' + (p.leftOff || '?')) + '\n' + appUrl_() + '\n' + TAG
     });
   });
+}
+
+function evening() {
+  var day = today_(), tz = tz_();
+  if (!settings_().push || isQuietDay(prop_('QUIET_DAYS'), day)) return;
+  hourly(); // fresh data first
+  var acts = readRows_('Activity', ACT_COLS).filter(function (a) { // "today" = this calendar day, not the last 24h
+    return +new Date(a.time) > Date.now() - DAY_MS && Utilities.formatDate(new Date(a.time), tz, 'yyyy-MM-dd') === day;
+  });
+  configure(settings_());
+  var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day);
+  push_(eveningText(v), appUrl_() + '&tab=today&plan=tomorrow', 'crescent_moon');
+}
+
+function weekly() {
+  if (!settings_().weekly) return;
+  if (isQuietDay(prop_('QUIET_DAYS'), today_()) && low_('QUIET_EMAIL') === 'yes') return;
+  hourly(); // fresh data first
+  var since = Date.now() - 8 * DAY_MS; // the week plus a day of slack; getState reads only 2
+  var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
+  configure(settings_());
+  var w = weeklyText(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), w.subject, w.text + '\n\n' + appUrl_());
 }

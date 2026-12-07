@@ -9,7 +9,7 @@ const secret = G.__props.SECRET;
 assert(secret && G.__props.SHEET_ID, 'setup sets SECRET and SHEET_ID');
 G.setup();
 assert.strictEqual(G.__props.SECRET, secret, 'setup keeps an existing secret');
-assert.deepStrictEqual(G.__triggers.map(t => t.fn).sort(), ['hourly', 'morning'], 'setup replaces triggers, no duplicates');
+assert.deepStrictEqual(G.__triggers.map(t => t.fn).sort(), ['evening', 'hourly', 'morning', 'weekly'], 'setup replaces triggers, no duplicates');
 
 // header-driven columns: an old sheet missing a column gets it on write, and column order doesn't matter
 const sh = G.SpreadsheetApp.openById(G.__props.SHEET_ID).getSheetByName('Projects');

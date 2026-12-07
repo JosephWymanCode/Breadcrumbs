@@ -31,12 +31,25 @@ const evil = G.readRows_('Projects', G.PROJ_COLS).find(p => p.key.startsWith('pc
 assert.strictEqual(evil.name, '=HYPERLINK("http://evil","x")', 'reads back as the original text');
 assert.strictEqual(evil.leftOff, 'edited +cmd|calc');
 
-// pruning: rows older than 180 days move to Archive, once a day
+// capture text goes through the same safe writer
+G.capture(k, '=IMPORTXML("http://evil","//a")');
+assert(rows(G, 'Inbox').every(i => !/^[=+\-@]/.test(i.text)), 'inbox cell stored as text');
+assert.strictEqual(G.readRows_('Inbox', G.INBOX_COLS)[0].text, '=IMPORTXML("http://evil","//a")', 'inbox reads back unchanged');
+
+// every clock trigger runs in the user's zone
+G.__props.EVENING_TIME = '18:00'; G.installTriggers_();
+assert(G.__triggers.filter(t => t.fn !== 'hourly').every(t => t.opts.inTimezone === 'Europe/London') && G.__triggers.length >= 3, 'morning/evening/weekly in TZ');
+
+// pruning: rows older than 180 days move to Archive, once a day; Inbox and Goals are never touched
 G = load(); G.setup();
+G.appendRows_('Inbox', G.INBOX_COLS, [{ id: 'i1', time: ago(400), text: 'old thought', state: 'open' }]);
+G.appendRows_('Goals', G.GOAL_COLS, [{ id: 'g1', name: 'Old goal' }]);
 G.appendRows_('Activity', G.ACT_COLS, [{ time: ago(200), source: 'pc', key: 'pc:a', detail: 'old' }, { time: ago(1), source: 'pc', key: 'pc:a', detail: 'new' }]);
 G.hourly();
 assert.deepStrictEqual(rows(G, 'Activity').map(a => a.detail), ['new'], 'old row left Activity');
 assert.deepStrictEqual(rows(G, 'Archive').map(a => a.detail), ['old'], 'old row archived');
+assert.strictEqual(rows(G, 'Inbox').length, 1, 'inbox untouched by pruning');
+assert.strictEqual(rows(G, 'Goals').length, 1, 'goals untouched by pruning');
 G.appendRows_('Activity', G.ACT_COLS, [{ time: ago(300), source: 'pc', key: 'pc:a', detail: 'older' }]);
 G.hourly();
 assert.strictEqual(rows(G, 'Archive').length, 1, 'prunes at most once a day');
