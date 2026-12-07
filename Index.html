@@ -109,6 +109,31 @@
   #toast { position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:20; transform:translate(-50%, 12px); max-width:calc(100% - 40px); padding:10px 16px; border-radius:14px; background:var(--ink); color:var(--bg); font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
 
+  /* focus timer */
+  .go { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+  .go .next { margin-top:0; }
+  .start { color:var(--amber-ink); }
+  .resume p { margin:0 0 10px; font-size:15px; }
+  #timer { position:fixed; inset:0; z-index:15; display:flex; flex-direction:column; align-items:center; overflow-y:auto; padding:calc(8px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); background:var(--bg); text-align:center; animation:in .25s ease backwards; }
+  #timer[hidden], #timer [hidden] { display:none; }
+  .tm-x { align-self:flex-end; width:44px; height:44px; flex:none; border:0; border-radius:12px; background:none; color:var(--faint); font-size:28px; line-height:1; cursor:pointer; }
+  .tm-kicker { margin:0; color:var(--mute); font-size:14px; }
+  #tm-name { display:block; margin:2px 0 6px; font-size:24px; font-weight:700; letter-spacing:-.01em; text-transform:none; color:var(--ink); overflow-wrap:anywhere; }
+  #tm-step { margin:0; max-width:420px; color:var(--mute); font-size:15px; overflow-wrap:anywhere; }
+  .ring { position:relative; flex:none; width:min(70vw, 300px); aspect-ratio:1; margin:22px 0 18px; }
+  .ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+  .ring circle { fill:none; stroke-width:8; }
+  .ring .track { stroke:var(--amber-soft); }
+  .ring .arc { stroke:var(--amber); stroke-linecap:round; transition:stroke-dashoffset .3s linear; }
+  #tm-time { position:absolute; inset:0; display:grid; place-items:center; font-size:56px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .presets { display:flex; gap:8px; }
+  .presets .btn { min-width:76px; }
+  .presets .btn[aria-pressed="true"] { background:var(--amber-soft); border-color:var(--amber); color:var(--amber-ink); }
+  #tm-msg { margin:14px 0 0; font-size:17px; font-weight:650; color:var(--sage); }
+  #timer .actions { justify-content:center; margin-top:18px; }
+  #tm-bd { margin-top:14px; min-height:44px; line-height:44px; color:var(--mute); font-size:14px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
   @media (prefers-reduced-motion: reduce) { *, *::before { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -125,6 +150,25 @@
   <button data-tab="projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>Projects</button>
   <button data-tab="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>New</button>
 </nav>
+<div id="timer" role="dialog" aria-modal="true" aria-labelledby="tm-name" hidden>
+  <button class="tm-x" data-tm="stop" aria-label="Stop without logging">×</button>
+  <p class="tm-kicker">Just this, for now</p>
+  <h2 id="tm-name"></h2>
+  <p id="tm-step"></p>
+  <div class="ring" aria-hidden="true">
+    <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="54"/><circle class="arc" cx="60" cy="60" r="54" stroke-dasharray="339.29"/></svg>
+    <div id="tm-time">5:00</div>
+  </div>
+  <div class="presets" role="group" aria-label="Session length">
+    <button class="btn sm" data-tm="5">5 min</button><button class="btn sm" data-tm="15">15 min</button><button class="btn sm" data-tm="25">25 min</button>
+  </div>
+  <p id="tm-msg" hidden>Nice. Keep going or call it?</p>
+  <div class="actions">
+    <button class="btn" data-tm="more">+5</button><button class="btn" data-tm="pause">Pause</button><button class="btn primary" data-tm="done">I'm done</button>
+  </div>
+  <a id="tm-bd" target="_blank" rel="noopener" hidden>Work alongside someone ↗</a>
+  <p id="tm-live" class="sr" aria-live="polite"></p>
+</div>
 <div id="toast" role="status"></div>
 <script>
 var K = '<?= k ?>', S = null, TAB = 'today';
@@ -138,11 +182,11 @@ function toast(msg) {
   clearTimeout(toast.h); toast.h = setTimeout(function () { t.classList.remove('show'); }, 2400);
 }
 
-function call(fn, args, done) {
+function call(fn, args, done, failed) {
   $('#app').classList.add('busy');
   var r = google.script.run
     .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done); })
-    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); toast('Couldn\'t save: ' + e.message); });
+    .withFailureHandler(function (e) { $('#app').classList.remove('busy'); toast('Couldn\'t save: ' + e.message); if (failed) failed(); });
   r[fn].apply(r, [K].concat(args || []));
 }
 function act(action, key, arg) { call('act', [action, key, arg == null ? '' : arg], DONE[action]); }
@@ -174,7 +218,7 @@ function focusCard(p, i) {
   return '<article class="card focus" data-key="' + esc(p.key) + '"><div class="top"><span class="num">' + (i + 1) + '</span>' +
     '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
     menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['park', 'Park it'], ['rename', 'Rename']]) + '</div>' +
-    left(p) + next(p) + '</article>';
+    left(p) + '<div class="go">' + next(p) + '<button class="btn sm start" data-timer="start">▶&#xFE0E; Start 5 min</button></div></article>';
 }
 
 function projRow(p) {
@@ -204,6 +248,11 @@ function render() {
     h += '<div class="date">' + esc(date) + '</div><h1>' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
       '<p class="lede">Pick one. Start with five minutes.</p>';
     h += section('Focus');
+    var rp = PENDING && project(PENDING.key);
+    if (rp && !rp.key) { PENDING = null; if (!T) saveTimer(); } // project is gone: forget the saved session
+    if (rp && rp.key) h += '<div class="card resume" data-key="' + esc(rp.key) + '"><p>Your timer for <b>' + esc(rp.name) + '</b> ' +
+      (PENDING.endsAt && PENDING.endsAt < Date.now() ? 'finished while you were away.' : 'was still running.') + '</p>' +
+      '<div class="actions" style="margin-top:0"><button class="btn sm primary" data-timer="resume">Resume</button><button class="txt" data-timer="drop">Let it go</button></div></div>';
     h += S.focus.length ? S.focus.map(focusCard).join('') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
       S.wins.map(function (w) { return '<div class="win"><b>' + esc(w.name) + '</b> · ' + esc(w.details.join(', ')) + '</div>'; }).join('') + '</div>';
@@ -259,6 +308,8 @@ document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
   var c = e.target.closest('[data-key]'); if (!c) return;
+  var tm = e.target.closest('[data-timer]');
+  if (tm) { var v = tm.dataset.timer, old = PENDING; PENDING = null; render(); if (v === 'drop') saveTimer(); else openTimer(c.dataset.key, v === 'resume' ? old : null); return; }
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
@@ -267,6 +318,123 @@ document.addEventListener('click', function (e) {
 document.addEventListener('change', function (e) {
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
 });
+
+// ---------- focus timer ----------
+// Remaining time always comes from Date.now() vs endsAt (never from counting ticks), so a sleeping phone or hidden tab can't drift it.
+var T = null, PENDING = null, AC = null, WL = null, TICK = 0, MIN = 60000, RING = 339.29;
+try { PENDING = JSON.parse(localStorage.getItem('bc.timer')); } catch (e) {}
+// a session that already rang was logged then; anything over 12h old is stale
+if (!PENDING || !PENDING.key || !(PENDING.total > 0) || PENDING.rang || Date.now() - (PENDING.endsAt || PENDING.at || 0) > 12 * 36e5) PENDING = null;
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function remaining() { return T.endsAt ? T.endsAt - Date.now() : T.left; }
+function focusedMs() { return T.total - Math.max(0, remaining()); }
+function saveTimer() {
+  try {
+    if (T) localStorage.setItem('bc.timer', JSON.stringify({ key: T.key, total: T.total, endsAt: T.endsAt, left: T.left, logged: T.logged, rang: T.rang, at: Date.now() }));
+    else localStorage.removeItem('bc.timer');
+  } catch (e) {}
+}
+function wake(on) {
+  try {
+    if (WL) { WL.release().catch(function () {}); WL = null; }
+    if (on && navigator.wakeLock && document.visibilityState === 'visible')
+      navigator.wakeLock.request('screen').then(function (l) { if (T && !WL) WL = l; else l.release(); }, function () {});
+  } catch (e) {}
+}
+function chime() {
+  try {
+    [660, 880].forEach(function (f, i) { // two soft sine notes
+      var o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + i * 0.28;
+      o.frequency.value = f; o.connect(g); g.connect(AC.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.start(t); o.stop(t + 1.5);
+    });
+  } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate([180, 120, 180]); } catch (e) {}
+}
+
+function openTimer(key, saved) {
+  var p = project(key), bd = S.bodyDoubleUrl || '', a = $('#tm-bd');
+  T = saved ? { key: key, total: saved.total, endsAt: saved.endsAt, left: saved.left, logged: saved.logged || 0 }
+    : { key: key, total: 5 * MIN, endsAt: Date.now() + 5 * MIN, left: 0, logged: 0 };
+  $('#tm-name').textContent = p.name || '';
+  $('#tm-step').textContent = p.nextStep ? '→ ' + p.nextStep : p.leftOff ? '↳ ' + p.leftOff : '';
+  a.hidden = !/^https?:\/\//i.test(bd); if (!a.hidden) a.href = bd;
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume().catch(function () {}); } catch (e) {} // unlock audio during the tap
+  $('main').inert = $('nav').inert = true;
+  $('#timer').hidden = false;
+  saveTimer(); wake(true); drawTimer();
+  clearInterval(TICK); TICK = setInterval(drawTimer, 250);
+  $('#timer [data-tm="pause"]').focus();
+}
+
+function drawTimer() {
+  if (!T) return;
+  var r = Math.max(0, remaining()), s = Math.ceil(r / 1000), m = Math.ceil(r / MIN), pb = $('#timer [data-tm="pause"]');
+  $('#tm-time').textContent = pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+  $('#timer .arc').style.strokeDashoffset = RING * (1 - r / T.total);
+  document.querySelectorAll('.presets [data-tm]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.tm * MIN === T.total)); });
+  $('#tm-msg').hidden = r > 0;
+  pb.textContent = T.endsAt ? 'Pause' : 'Resume';
+  $('#timer [data-tm="more"]').textContent = r > 0 ? '+5' : '+5 more';
+  if (r > 0) {
+    T.rang = false;
+    if (m !== T.said) { T.said = m; $('#tm-live').textContent = m + (m === 1 ? ' minute' : ' minutes') + ' left'; } // once a minute, not every second
+  } else if (!T.rang) {
+    T.rang = true; T.said = null;
+    if (document.activeElement === pb) $('#timer [data-tm="done"]').focus();
+    $('#tm-live').textContent = 'Time. Nice. Keep going or call it?';
+    chime(); logFocus(); saveTimer();
+  }
+  pb.hidden = r <= 0;
+}
+
+function logFocus(msg) {
+  var m = Math.floor((focusedMs() - T.logged) / MIN), t = T;
+  if (m < 1) return false;
+  t.logged += m * MIN;
+  call('logSession', [t.key, m], msg, function () { t.logged -= m * MIN; if (T === t) saveTimer(); }); // failed: let "I'm done" retry
+  return true;
+}
+
+function closeTimer(done) {
+  var key = T.key;
+  if (!done) toast('Timer stopped.');
+  else if (!logFocus('Nice work. It\'s in Done.')) toast(T.logged ? 'Nice work. It\'s in Done.' : 'Under a minute, so nothing logged. Starting still counts.');
+  clearInterval(TICK); T = null; wake(false); saveTimer();
+  $('#timer').hidden = true; $('main').inert = $('nav').inert = false;
+  var b = document.querySelector('.focus[data-key="' + CSS.escape(key) + '"] .start'); if (b) b.focus();
+}
+
+$('#timer').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-tm]'); if (!b || !T) return;
+  var v = b.dataset.tm;
+  if (v === 'stop' || v === 'done') return closeTimer(v === 'done');
+  if (v === 'pause') { if (T.endsAt) { T.left = remaining(); T.endsAt = 0; } else T.endsAt = Date.now() + T.left; }
+  else {
+    if (remaining() <= 0) { T.endsAt = Date.now(); T.left = 0; } // time spent on the "keep going?" prompt doesn't eat the new minutes
+    var d = v === 'more' ? 5 * MIN : Math.max(+v * MIN, focusedMs()) - T.total;
+    T.total += d; if (T.endsAt) T.endsAt += d; else T.left += d;
+  }
+  drawTimer(); saveTimer();
+});
+document.addEventListener('keydown', function (e) {
+  if (!T) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (Date.now() - (T.esc || 0) < 3000) closeTimer(false); else { T.esc = Date.now(); toast('Press Esc again to stop the timer'); }
+  } else if (e.key === 'Tab') { // keep focus inside the dialog
+    var f = [].filter.call($('#timer').querySelectorAll('button, a[href]'), function (x) { return x.offsetParent; }), first = f[0], last = f[f.length - 1];
+    if (!$('#timer').contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  }
+});
+document.addEventListener('visibilitychange', function () {
+  if (!T) return;
+  drawTimer();
+  if (document.visibilityState === 'visible') wake(true);
+});
+
 call('getState');
 </script>
 </body>

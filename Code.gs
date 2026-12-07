@@ -200,7 +200,18 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  v.bodyDoubleUrl = prop_('BODY_DOUBLE_URL') || '';
+  return v;
+}
+
+// Focus timer: a finished session counts as activity, so it shows in Done and keeps the project warm.
+function logSession(k, key, minutes) {
+  check_(k);
+  var n = sessionMinutes(minutes);
+  if (n && findByKey(readRows_('Projects', PROJ_COLS), key)) // never create a project from the page
+    ingest_([{ time: new Date().toISOString(), source: 'timer', key: key, detail: 'focused ' + n + ' min', link: '' }]);
+  return getState(k);
 }
 
 function act(k, action, key, arg) {

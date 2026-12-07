@@ -67,10 +67,16 @@ function applyActivity(projects, a) {
   if (p.state === 'parked') p.state = 'kept'; // you worked on it, so it's back
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
-    p.leftOff = a.detail || p.leftOff;
+    if (a.source !== 'timer' || !p.leftOff) p.leftOff = a.detail || p.leftOff; // a focus session isn't a place to pick up from
     p.link = a.link || p.link;
   }
   return p;
+}
+
+// Focus-timer minutes from the page: whole minutes capped at 240, or 0 (don't log) for under a minute or junk.
+function sessionMinutes(m) {
+  var n = Math.round(Number(m));
+  return n >= 1 ? Math.min(n, 240) : 0;
 }
 
 // Merge project `fromKey` into `intoKey`: its key becomes an alias, most recent touch wins.
@@ -190,6 +196,14 @@ function selfTest() {
   applyActivity(R, { time: ago(0), source: 'drive', key: 'drive:1', detail: 'edited doc' });
   assert(R.length === 1 && R[0].leftOff === 'edited doc', 'merged key routes to project');
 
+  applyActivity(R, { time: ago(0), source: 'timer', key: 'gh:x', detail: 'focused 5 min' });
+  assert(R[0].leftOff === 'edited doc' && R[0].lastTouched === ago(0), 'timer touches but keeps left-off');
+  R[0].leftOff = '';
+  applyActivity(R, { time: ago(0), source: 'timer', key: 'gh:x', detail: 'focused 5 min' });
+  assert(R[0].leftOff === 'focused 5 min', 'timer fills an empty left-off');
+  assert(sessionMinutes(5) === 5 && sessionMinutes('25') === 25 && sessionMinutes(4.6) === 5, 'session minutes');
+  assert(sessionMinutes(999) === 240 && sessionMinutes(0.4) === 0 && sessionMinutes(-3) === 0 && sessionMinutes('x') === 0, 'session minutes capped, junk ignored');
+
   R[0].state = 'parked';
   applyActivity(R, { time: ago(0), source: 'pc', key: 'gh:x', detail: 'y' });
   assert(R[0].state === 'kept', 'touching a parked project revives it');
@@ -205,4 +219,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, sessionMinutes: sessionMinutes, selfTest: selfTest };

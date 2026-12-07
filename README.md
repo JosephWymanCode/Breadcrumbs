@@ -54,7 +54,7 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy.
+Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy. `BODY_DOUBLE_URL` (optional, e.g. `https://www.focusmate.com`) adds a "Work alongside someone" link to the focus timer.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 
