@@ -7,7 +7,7 @@ const ROOT = path.join(__dirname, '..'), OUT = __dirname, TMP = fs.mkdtempSync(p
 
 const fakeServer = `
 var now = new Date(), ago = function (d) { return new Date(+now - d * 864e5).toISOString(); };
-var TODAY = now.toISOString().slice(0, 10);
+var TODAY = now.toISOString().slice(0, 10), E = 'normal';
 var P = [
   {key:'gh:breadcrumbs',name:'Breadcrumbs',state:'kept',lastTouched:ago(0.1),leftOff:'commit: add morning digest',nextStep:'deploy to Apps Script',link:''},
   {key:'pc:guitar',name:'Guitar practice app',state:'kept',lastTouched:ago(1),leftOff:'edited src/tuner.ts'},
@@ -23,14 +23,18 @@ function serverAct(k, action, key, arg) { // same rules as act() in Code.gs (own
   if (action === 'ignore') p.state = 'ignored';
   if (action === 'park') p.state = 'parked';
   if (action === 'revive' || action === 'focus') p.focusDate = TODAY;
+  if (action === 'skip') { p.skipDate = TODAY; if (p.focusDate === TODAY) p.focusDate = ''; }
+  if (action === 'snooze') { p.snoozeUntil = addDays(TODAY, +arg || 7); p.snoozedAt = new Date().toISOString(); if (p.focusDate === TODAY) p.focusDate = ''; }
+  if (action === 'unsnooze') p.snoozeUntil = '';
   if (action === 'note') p.nextStep = arg;
   if (action === 'rename') p.name = arg;
   if (action === 'merge') mergeInto(P, key, arg);
 }
 window.google = { script: { run: (function () {
   var ok, o = { withSuccessHandler: function (f) { ok = f; return o; }, withFailureHandler: function () { return o; },
-    getState: function () { setTimeout(function () { ok(buildView(P, A, new Date(), TODAY)); }, 300); },
-    act: function () { serverAct.apply(null, arguments); setTimeout(function () { ok(buildView(P, A, new Date(), TODAY)); }, 350); } };
+    getState: function () { setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 300); },
+    setEnergy: function (k, l) { E = l; setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 300); },
+    act: function () { serverAct.apply(null, arguments); setTimeout(function () { ok(buildView(P, A, new Date(), TODAY, null, null, { energy: E })); }, 350); } };
   return o; })() } };
 `;
 const tapCss = `<style>

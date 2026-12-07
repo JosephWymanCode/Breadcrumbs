@@ -74,4 +74,13 @@ assert.strictEqual(G.pickFocus(G.readRows_('Projects', G.PROJ_COLS), nextNoon, t
 G.planTomorrow(G.__props.SECRET, 'gh:blog', '');
 assert.strictEqual(rows(G, 'Projects').find(r => r.key === 'gh:blog').nextStep.length, 200, 'empty step keeps the old one');
 
+// planTomorrow wakes a snoozed project and puts the step first, keeping the existing next step behind it
+G = seeded(SEED);
+G.act(G.__props.SECRET, 'snooze', 'gh:breadcrumbs', 7);
+G.planTomorrow(G.__props.SECRET, 'gh:breadcrumbs', 'write the README');
+const bc = rows(G, 'Projects').find(r => r.key === 'gh:breadcrumbs');
+assert.strictEqual(bc.snoozeUntil, '', 'plan clears the snooze');
+assert.strictEqual(bc.nextStep, 'write the README');
+assert.strictEqual(G.stepsOf(bc).map(s => s.text).join('|'), 'write the README|deploy to Apps Script', 'old step kept after the planned one');
+
 console.log('rhythms ok');
