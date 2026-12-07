@@ -1,13 +1,15 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
 
 var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
+var HOURLY_BUDGET_MS = 4 * 60000; // Apps Script stops a run at 6 minutes; leave room to save
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function sheet_(name) { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(name); }
-function today_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
+function tz_() { return prop_('TZ') || Session.getScriptTimeZone(); } // the user's calendar zone, not appsscript.json's
+function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
 function appUrl_() { return ScriptApp.getService().getUrl() + '?k=' + prop_('SECRET'); }
 
 function setup() {
@@ -21,14 +23,22 @@ function setup() {
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
+  try { props.setProperty('TZ', CalendarApp.getDefaultCalendar().getTimeZone()); } catch (e) { console.error('TZ: ' + e); }
   if (!props.getProperty('FOCUS_TIMES')) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00');
   if (!props.getProperty('LAST_RUN')) props.setProperty('LAST_RUN', new Date(Date.now() - 14 * DAY_MS).toISOString()); // backfill 2 weeks
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('morning').timeBased().atHour(7).everyDays(1).create();
+  ScriptApp.newTrigger('morning').timeBased().atHour(7).everyDays(1).inTimezone(tz_()).create();
   Logger.log('Sheet: https://docs.google.com/spreadsheets/d/' + prop_('SHEET_ID'));
   Logger.log('SECRET: ' + prop_('SECRET'));
   Logger.log('ntfy topic (subscribe in the iPhone app): ' + prop_('NTFY_TOPIC'));
+}
+
+// Run from the editor if your link leaked. The old link and the PC agent stop working until they get the new SECRET.
+function rotateSecret() {
+  PropertiesService.getScriptProperties().setProperty('SECRET', Utilities.getUuid());
+  Logger.log('New SECRET (put it in config.json in %LOCALAPPDATA%\\breadcrumbs on your PC): ' + prop_('SECRET'));
+  Logger.log('New personal link: ' + appUrl_());
 }
 
 // ---------- storage ----------
@@ -56,12 +66,13 @@ function readRows_(name, cols) {
   var idx = cols.map(function (c) { return head.indexOf(c); });
   return v.filter(function (r) { return r[0] !== ''; }).map(function (r) {
     var o = {};
-    cols.forEach(function (c, i) { o[c] = idx[i] < 0 || r[idx[i]] === undefined ? '' : String(r[idx[i]]); });
+    cols.forEach(function (c, i) { o[c] = idx[i] < 0 || r[idx[i]] === undefined ? '' : fromCell(String(r[idx[i]])); });
     return o;
   });
 }
 
-function toRow_(head, o) { return head.map(function (c) { return o[c] == null ? '' : o[c]; }); }
+// Every write goes through here, so text that looks like a formula is stored as text (see toCell/fromCell).
+function toRow_(head, o) { return head.map(function (c) { return o[c] == null ? '' : toCell(o[c]); }); }
 
 // Sheet + its headers, adding any column a newer version introduced (so upgrades never drop a field on write).
 function sheetWith_(name, cols) {
@@ -78,7 +89,8 @@ function writeRows_(name, cols, objs) {
 
 function appendRows_(name, cols, objs) {
   if (!objs.length) return;
-  var s = sheetWith_(name, cols);
+  var s = sheetWith_(name, cols), grow = s.sh.getLastRow() + objs.length - s.sh.getMaxRows();
+  if (grow > 0) s.sh.insertRowsAfter(s.sh.getMaxRows(), grow); // getRange can't reach past the sheet's last row
   s.sh.getRange(s.sh.getLastRow() + 1, 1, objs.length, s.head.length).setValues(objs.map(function (o) { return toRow_(s.head, o); }));
 }
 
@@ -90,7 +102,6 @@ function withLock_(fn) {
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
-// shortcut: Activity grows forever (~20k rows/year is fine for Sheets); prune old rows if it gets slow.
 function ingest_(acts) {
   if (!acts.length) return 0;
   return withLock_(function () {
@@ -105,15 +116,43 @@ function ingest_(acts) {
   });
 }
 
+// Moves Activity rows older than KEEP_ACTIVITY_DAYS to an Archive sheet, so the sheet stays fast.
+function prune_() {
+  withLock_(function () {
+    var acts = readRows_('Activity', ACT_COLS), n = oldPrefix(acts, new Date(), KEEP_ACTIVITY_DAYS);
+    if (!n) return;
+    appendRows_('Archive', ACT_COLS, acts.slice(0, n)); // copy first, then delete: a run killed in between only leaves duplicates
+    sheet_('Activity').deleteRows(2, n);
+  });
+}
+
 // ---------- collectors ----------
+// Each source keeps its own cursor (CURSOR_<name>) that only moves once that source worked and its rows were saved,
+// so a broken or skipped source re-reads its window next hour. LAST_RUN is the oldest cursor.
 function hourly() {
-  var since = new Date(prop_('LAST_RUN')), now = new Date();
-  var acts = [];
-  [github_, drive_, gmail_, calendar_].forEach(function (fn) {
-    try { acts = acts.concat(fn(since, now)); } catch (e) { console.error(fn.name + ': ' + e); } // one broken source must not stop the rest
+  var start = Date.now(), now = new Date(), props = PropertiesService.getScriptProperties(), acts = [], done = [];
+  var sources = { github: github_, drive: drive_, gmail: gmail_, calendar: calendar_ };
+  var cursor = function (name) { return props.getProperty('CURSOR_' + name) || prop_('LAST_RUN'); };
+  Object.keys(sources).forEach(function (name) {
+    if (Date.now() - start > HOURLY_BUDGET_MS) return; // out of time: this source tries again next hour
+    var fails = 'FAILS_' + name;
+    try {
+      acts = acts.concat(sources[name](new Date(cursor(name)), now));
+      done.push(name);
+      props.deleteProperty(fails);
+    } catch (e) { // one broken source must not stop the rest
+      console.error(name + ': ' + e);
+      var runs = Number(props.getProperty(fails) || 0) + 1, mail = sourceAlert(name, runs, (e && e.message) || e);
+      props.setProperty(fails, String(runs));
+      try { if (mail) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mail.subject, mail.text); } catch (x) { console.error('alert mail: ' + x); }
+    }
   });
   ingest_(acts);
-  PropertiesService.getScriptProperties().setProperty('LAST_RUN', now.toISOString());
+  done.forEach(function (name) { props.setProperty('CURSOR_' + name, now.toISOString()); });
+  props.setProperty('LAST_RUN', new Date(Math.min.apply(null, Object.keys(sources).map(function (name) { return +new Date(cursor(name)); }))).toISOString());
+  if (prop_('PRUNED') !== today_() && Date.now() - start < HOURLY_BUDGET_MS) {
+    try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
+  }
 }
 
 function gh_(path) {
@@ -175,15 +214,17 @@ function calendar_(since, now) {
   });
 }
 
-// Windows agent: POST {secret, items:[{name, file, time}]}
+// Windows agent: POST {secret, items:[{name, file, time}]} -> {ok:true, n, skipped} or {ok:false, error}
 function doPost(e) {
-  var body = JSON.parse(e.postData.contents);
-  if (body.secret !== prop_('SECRET')) return ContentService.createTextOutput('forbidden');
-  var n = ingest_((body.items || []).map(function (i) {
-    return { time: i.time, source: 'pc', key: 'pc:' + String(i.name).toLowerCase(), name: i.name, detail: 'edited ' + i.file, link: '' };
-  }));
-  return ContentService.createTextOutput('ok ' + n);
+  var body;
+  try { body = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, error: 'bad json' }); }
+  if (!body || !prop_('SECRET') || body.secret !== prop_('SECRET')) return json_({ ok: false, error: 'forbidden' });
+  var c = cleanPcItems(body.items, new Date());
+  if (c.error) return json_({ ok: false, error: c.error });
+  return json_({ ok: true, n: ingest_(c.acts), skipped: c.skipped });
 }
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // ---------- web app ----------
 // shortcut: the secret in the URL is the only lock on the page (needed because the PC agent posts anonymously); move to real auth for multi-user.
@@ -236,7 +277,7 @@ function morning() {
   String(prop_('FOCUS_TIMES') || '').split(',').forEach(function (hm, i) {
     var p = v.focus[i];
     if (!p || !hm.trim()) return;
-    var start = new Date(day + 'T' + hm.trim() + ':00' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'XXX'));
+    var start = new Date(day + 'T' + hm.trim() + ':00' + Utilities.formatDate(new Date(), tz_(), 'XXX'));
     var end = new Date(+start + 45 * 60000);
     if (cal.getEvents(start, end).length) return; // never double-book
     cal.createEvent('🎯 ' + p.name, start, end, {

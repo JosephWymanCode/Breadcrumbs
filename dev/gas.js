@@ -30,6 +30,7 @@ function makeSheet(name) {
       return rng;
     },
     deleteRows(start, n) { rows.splice(start - 1, n); },
+    insertRowsAfter: () => sh,
   };
   const trim = () => { while (rows.length && rows[rows.length - 1].every(v => v === '' || v == null)) rows.pop(); };
   return sh;

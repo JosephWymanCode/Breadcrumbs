@@ -55,7 +55,7 @@ http.createServer((req, res) => {
       }
       if (url.pathname === '/exec' && req.method === 'POST') {
         const out = G.doPost({ postData: { contents: body } });
-        return send(res, 200, 'text/plain', out.getContent());
+        return send(res, 200, out.mime === 'JSON' ? 'application/json' : 'text/plain', out.getContent());
       }
       if (url.pathname === '/' || url.pathname === '/exec') {
         const params = Object.fromEntries(url.searchParams);

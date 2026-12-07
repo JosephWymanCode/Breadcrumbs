@@ -26,10 +26,10 @@ assert.strictEqual(rows(G, 'Projects')[0].name, 'Old one', 'existing columns kee
 
 // doPost: wrong secret is refused, a good post creates a detected project
 G = load(); G.setup();
-assert.strictEqual(G.doPost({ postData: { contents: JSON.stringify({ secret: 'nope', items: [] }) } }).getContent(), 'forbidden');
+assert.strictEqual(G.doPost({ postData: { contents: JSON.stringify({ secret: 'nope', items: [] }) } }).getContent(), JSON.stringify({ ok: false, error: 'forbidden' }));
 const now = new Date().toISOString();
 const r = G.doPost({ postData: { contents: JSON.stringify({ secret: G.__props.SECRET, items: [{ name: 'Robot', file: 'main.py', time: now }] }) } });
-assert(/^ok 1/.test(r.getContent()), 'doPost ingests: ' + r.getContent());
+assert.deepStrictEqual(JSON.parse(r.getContent()), { ok: true, n: 1, skipped: 0 }, 'doPost ingests: ' + r.getContent());
 assert.strictEqual(rows(G, 'Projects')[0].state, 'detected');
 assert.strictEqual(rows(G, 'Activity').length, 1);
 
