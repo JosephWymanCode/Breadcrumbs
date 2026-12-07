@@ -352,6 +352,50 @@ function digestText(v, url) {
   };
 }
 
+// ---------- backend hardening ----------
+var PC_MAX_ITEMS = 500, CLOCK_SKEW_MS = 5 * 60000, KEEP_ACTIVITY_DAYS = 180, ALERT_AFTER_RUNS = 3;
+
+// Windows agent items -> activities. A bad batch gets {error}; bad single items (no name, bad or future time) are skipped.
+function cleanPcItems(items, now) {
+  if (items == null) items = [];
+  if (Object.prototype.toString.call(items) !== '[object Array]') return { error: 'items must be a list' };
+  if (items.length > PC_MAX_ITEMS) return { error: 'too many items (max ' + PC_MAX_ITEMS + ' per request)' };
+  var acts = [];
+  items.forEach(function (i) {
+    if (!i || typeof i !== 'object') return;
+    var t = +new Date(i.time), raw = String(i.name == null ? '' : i.name), name = raw.trim().slice(0, 100);
+    if (!name || !t || t > +now + CLOCK_SKEW_MS) return; // NaN and 0 are falsy
+    // key built as before (untrimmed), so existing PC projects keep matching
+    acts.push({ time: new Date(t).toISOString(), source: 'pc', key: 'pc:' + raw.toLowerCase().slice(0, 260), name: name,
+      detail: 'edited ' + String(i.file == null ? '' : i.file).slice(0, 200), link: '' });
+  });
+  return { acts: acts, skipped: items.length - acts.length };
+}
+
+// Text that Sheets would run as a formula is stored with a leading apostrophe; fromCell undoes it on read.
+function toCell(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v; }
+function fromCell(s) { return /^'[=+\-@]/.test(s) ? s.slice(1) : s; }
+
+// How many leading Activity rows (appended in time order) are older than `days`. Only a prefix, so they can be deleted in place.
+function oldPrefix(rows, now, days) {
+  var cut = +now - days * DAY_MS, n = 0;
+  while (n < rows.length && +new Date(rows[n].time) < cut) n++;
+  return n;
+}
+
+// One email when a source has not worked for ALERT_AFTER_RUNS runs in a row; null otherwise.
+function sourceAlert(source, runs, err) {
+  if (runs !== ALERT_AFTER_RUNS) return null;
+  var hint = source === 'github' ? 'Check GITHUB_USER and GITHUB_TOKEN in Script Properties (tokens can expire).'
+    : 'Open the Apps Script editor and run setup() once, so Google can ask for access again.';
+  return {
+    subject: 'Breadcrumbs could not read ' + source + ' lately',
+    text: 'Breadcrumbs has not been able to read ' + source + ' for the last ' + runs + ' hourly runs. ' +
+      'It keeps trying every hour on its own.\n\n' +
+      'What it said: ' + String(err).slice(0, 500) + '\n\nTry this: ' + hint + '\n\nYou will not get this email again until it has worked once.'
+  };
+}
+
 // ---------- rhythms: evening wrap-up, weekly review, quiet days ----------
 
 // QUIET_DAYS like "Sat,Sun" (case-insensitive, first 3 letters count). `day` is 'yyyy-MM-dd'.
@@ -485,6 +529,16 @@ function selfTest() {
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(v2.inbox.length === 0, 'inbox defaults to empty');
+
+  var pc = cleanPcItems([{ name: 'Robot', file: 'a.py', time: ago(0) }, { name: 'X', time: 'nope' }, { name: 'Y', time: new Date(+now + DAY_MS).toISOString() },
+    { name: 'Z', time: new Date(+now + 60000).toISOString() }, { time: ago(0) }, null], now);
+  assert(pc.acts.length === 2 && pc.skipped === 4 && pc.acts[0].key === 'pc:robot' && pc.acts[1].name === 'Z', 'pc items: bad/future skipped, small skew ok');
+  assert(cleanPcItems(new Array(501), now).error && cleanPcItems('x', now).error && cleanPcItems(undefined, now).acts.length === 0, 'pc batch limits');
+  assert(cleanPcItems([{ name: new Array(300).join('n'), file: new Array(900).join('f'), time: ago(0) }], now).acts[0].detail.length === 207, 'pc fields capped');
+  assert(toCell('=1+1') === "'=1+1" && toCell('-x') === "'-x" && toCell('ok') === 'ok' && toCell(5) === 5, 'formula text escaped');
+  ['=HYPERLINK("x")', '+1', '@a', 'plain'].forEach(function (s) { assert(fromCell(toCell(s)) === s, 'cell round trip ' + s); });
+  assert(oldPrefix([{ time: ago(181) }, { time: ago(179) }, { time: ago(200) }], now, 180) === 1, 'prune takes the old prefix at 180 days');
+  assert(!sourceAlert('gmail', 2, 'e') && sourceAlert('gmail', 3, 'e').text.indexOf('setup()') >= 0 && !sourceAlert('gmail', 4, 'e'), 'alert once, on run 3');
 
   assert(addDays('2026-12-31', 1) === '2027-01-01' && addDays('2026-03-08', 1) === '2026-03-09', 'addDays crosses year and DST');
   assert(isQuietDay('Sat, sun', '2026-12-05') && isQuietDay('Sat,Sun', '2026-12-06'), 'weekend is quiet');

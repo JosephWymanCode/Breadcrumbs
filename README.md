@@ -25,6 +25,7 @@ Everything lives in one Google Sheet that you own. It's free and needs no server
    The log shows your **Sheet link**, **SECRET** and **ntfy topic**. Keep that tab open.
 4. **Deploy → New deployment → Web app**. Set *Execute as: Me* and *Who has access: Anyone*, then click **Deploy** and copy the `/exec` URL.
    Your personal link is `<exec URL>?k=<SECRET>`. Anyone who has that link can see your projects, so keep it private.
+   If the link ever leaks, run `rotateSecret` from the editor: the log shows the new link, and you put the new SECRET in `%LOCALAPPDATA%\breadcrumbs\config.json` on your PC.
 
 ### 2. GitHub (optional)
 Create a token at <https://github.com/settings/tokens> (classic, `repo` scope, so private repos are included).
@@ -40,7 +41,8 @@ Copy the `windows` folder to your PC, then right-click `install.ps1` and choose 
 - your SECRET
 - the folders that hold your projects, e.g. `C:\Users\you\Projects`. **Each folder directly inside one of these counts as one project.**
 
-It then checks your PC for changes every 30 minutes. To see what it would send right now: `powershell -File "$env:LOCALAPPDATA\breadcrumbs\track.ps1" -WhatIf`
+It then checks your PC for changes every 30 minutes. To see what it would send right now: `powershell -File "$env:LOCALAPPDATA\breadcrumbs\track.ps1" -WhatIf`. What it sent, and any trouble, goes to `%LOCALAPPDATA%\breadcrumbs\log.txt`.
+When you update Breadcrumbs, deploy a new version of the web app (**Deploy → Manage deployments → Edit → New version**) and run `install.ps1` again, so the server and the PC agent stay in step.
 
 ### 5. Done
 To fill it straight away, run `hourly` once from the editor (it looks back 2 weeks). After that it updates itself every hour, and your morning nudge arrives at 7am.

@@ -17,7 +17,7 @@ assert(/FINISHED THIS WEEK\n {2}★ Breadcrumbs/.test(G.digestText(s, '').text),
 
 // PC activity on a finished project: recorded, but it stays done and asks "back on it?"
 const r = G.doPost({ postData: { contents: JSON.stringify({ secret: k, items: [{ name: 'Breadcrumbs', file: 'notes.md', time: new Date().toISOString() }] }) } });
-assert(/^ok 1/.test(r.getContent()), r.getContent());
+assert.strictEqual(JSON.parse(r.getContent()).n, 1, r.getContent());
 assert.strictEqual(proj('gh:breadcrumbs').state, 'done', 'activity does not silently reopen');
 assert.strictEqual(proj('gh:breadcrumbs').stirred, 'yes');
 assert.strictEqual(proj('gh:breadcrumbs').leftOff, 'edited notes.md');

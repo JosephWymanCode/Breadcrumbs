@@ -1,5 +1,5 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
 //   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
@@ -8,11 +8,13 @@ var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
+var HOURLY_BUDGET_MS = 4 * 60000; // Apps Script stops a run at 6 minutes; leave room to save
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
 function low_(k) { return String(prop_(k) || '').trim().toLowerCase(); } // settings typed by hand: "Off" = "off"
 function sheet_(name) { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(name); }
-function today_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
+function tz_() { return prop_('TZ') || Session.getScriptTimeZone(); } // the user's calendar zone, not appsscript.json's
+function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
 function appUrl_() { return ScriptApp.getService().getUrl() + '?k=' + prop_('SECRET'); }
 
 function setup() {
@@ -26,6 +28,7 @@ function setup() {
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid());
   if (!props.getProperty('NTFY_TOPIC')) props.setProperty('NTFY_TOPIC', 'adhd-' + Utilities.getUuid().slice(0, 13));
+  try { props.setProperty('TZ', CalendarApp.getDefaultCalendar().getTimeZone()); } catch (e) { console.error('TZ: ' + e); }
   if (props.getProperty('FOCUS_TIMES') === null) props.setProperty('FOCUS_TIMES', '10:00,14:00,16:00'); // '' = the user cleared them
   if (!props.getProperty('LAST_RUN')) props.setProperty('LAST_RUN', new Date(Date.now() - 14 * DAY_MS).toISOString()); // backfill 2 weeks
   installTriggers_();
@@ -34,13 +37,20 @@ function setup() {
   Logger.log('ntfy topic (subscribe in the iPhone app): ' + prop_('NTFY_TOPIC'));
 }
 
+// Run from the editor if your link leaked. The old link and the PC agent stop working until they get the new SECRET.
+function rotateSecret() {
+  PropertiesService.getScriptProperties().setProperty('SECRET', Utilities.getUuid());
+  Logger.log('New SECRET (put it in config.json in %LOCALAPPDATA%\\breadcrumbs on your PC): ' + prop_('SECRET'));
+  Logger.log('New personal link: ' + appUrl_());
+}
+
 function installTriggers_() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('hourly').timeBased().everyHours(1).create();
-  var s = settings_();
-  ScriptApp.newTrigger('morning').timeBased().atHour(s.morningHour).everyDays(1).create();
-  if (s.eveningHour != null) ScriptApp.newTrigger('evening').timeBased().atHour(s.eveningHour).everyDays(1).create();
-  if (s.weekly) ScriptApp.newTrigger('weekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(s.morningHour).create();
+  var s = settings_(), tz = tz_(); // the user's zone, so 7am means their 7am
+  ScriptApp.newTrigger('morning').timeBased().atHour(s.morningHour).everyDays(1).inTimezone(tz).create();
+  if (s.eveningHour != null) ScriptApp.newTrigger('evening').timeBased().atHour(s.eveningHour).everyDays(1).inTimezone(tz).create();
+  if (s.weekly) ScriptApp.newTrigger('weekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(s.morningHour).inTimezone(tz).create();
 }
 
 // ---------- settings ----------
@@ -125,12 +135,13 @@ function readRows_(name, cols) {
   var idx = cols.map(function (c) { return head.indexOf(c); });
   return v.filter(function (r) { return r[0] !== ''; }).map(function (r) {
     var o = {};
-    cols.forEach(function (c, i) { o[c] = idx[i] < 0 || r[idx[i]] === undefined ? '' : String(r[idx[i]]); });
+    cols.forEach(function (c, i) { o[c] = idx[i] < 0 || r[idx[i]] === undefined ? '' : fromCell(String(r[idx[i]])); });
     return o;
   });
 }
 
-function toRow_(head, o) { return head.map(function (c) { return o[c] == null ? '' : o[c]; }); }
+// Every write goes through here, so text that looks like a formula is stored as text (see toCell/fromCell).
+function toRow_(head, o) { return head.map(function (c) { return o[c] == null ? '' : toCell(o[c]); }); }
 
 // Sheet + its headers, adding any column a newer version introduced (so upgrades never drop a field on write).
 function sheetWith_(name, cols) {
@@ -147,7 +158,8 @@ function writeRows_(name, cols, objs) {
 
 function appendRows_(name, cols, objs) {
   if (!objs.length) return;
-  var s = sheetWith_(name, cols);
+  var s = sheetWith_(name, cols), grow = s.sh.getLastRow() + objs.length - s.sh.getMaxRows();
+  if (grow > 0) s.sh.insertRowsAfter(s.sh.getMaxRows(), grow); // getRange can't reach past the sheet's last row
   s.sh.getRange(s.sh.getLastRow() + 1, 1, objs.length, s.head.length).setValues(objs.map(function (o) { return toRow_(s.head, o); }));
 }
 
@@ -159,7 +171,6 @@ function withLock_(fn) {
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
-// shortcut: Activity grows forever (~20k rows/year is fine for Sheets); prune old rows if it gets slow.
 function ingest_(acts) {
   if (!acts.length) return 0;
   return withLock_(function () {
@@ -174,17 +185,44 @@ function ingest_(acts) {
   });
 }
 
+// Moves Activity rows older than KEEP_ACTIVITY_DAYS to an Archive sheet, so the sheet stays fast.
+function prune_() {
+  withLock_(function () {
+    var acts = readRows_('Activity', ACT_COLS), n = oldPrefix(acts, new Date(), KEEP_ACTIVITY_DAYS);
+    if (!n) return;
+    appendRows_('Archive', ACT_COLS, acts.slice(0, n)); // copy first, then delete: a run killed in between only leaves duplicates
+    sheet_('Activity').deleteRows(2, n);
+  });
+}
+
 // ---------- collectors ----------
+// Each source keeps its own cursor (CURSOR_<name>) that only moves once that source worked and its rows were saved,
+// so a broken or skipped source re-reads its window next hour. LAST_RUN is the oldest cursor.
 function hourly() {
-  var since = new Date(prop_('LAST_RUN')), now = new Date();
-  var acts = [], status = {};
-  [['github', github_], ['drive', drive_], ['gmail', gmail_], ['calendar', calendar_]].forEach(function (x) {
-    try { acts = acts.concat(x[1](since, now)); status[x[0]] = statusOf_(); }
-    catch (e) { console.error(x[0] + ': ' + e); status[x[0]] = statusOf_(e); } // one broken source must not stop the rest
+  var start = Date.now(), now = new Date(), props = PropertiesService.getScriptProperties(), acts = [], done = [], status = {};
+  var sources = { github: github_, drive: drive_, gmail: gmail_, calendar: calendar_ }, prev = JSON.parse(prop_('STATUS') || '{}');
+  var cursor = function (name) { return props.getProperty('CURSOR_' + name) || prop_('LAST_RUN'); };
+  Object.keys(sources).forEach(function (name) {
+    if (Date.now() - start > HOURLY_BUDGET_MS) return; // out of time: this source tries again next hour
+    try {
+      acts = acts.concat(sources[name](new Date(cursor(name)), now));
+      done.push(name);
+      status[name] = statusOf_();
+    } catch (e) { // one broken source must not stop the rest
+      console.error(name + ': ' + e);
+      status[name] = statusOf_(e);
+      status[name].fails = ((prev[name] || {}).fails || 0) + 1; // runs in a row; a success resets it
+      var mail = sourceAlert(name, status[name].fails, status[name].error);
+      try { if (mail) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), mail.subject, mail.text); } catch (x) { console.error('alert mail: ' + x); }
+    }
   });
   recordStatus_(status);
   ingest_(acts);
-  PropertiesService.getScriptProperties().setProperty('LAST_RUN', now.toISOString());
+  done.forEach(function (name) { props.setProperty('CURSOR_' + name, now.toISOString()); });
+  props.setProperty('LAST_RUN', new Date(Math.min.apply(null, Object.keys(sources).map(function (name) { return +new Date(cursor(name)); }))).toISOString());
+  if (prop_('PRUNED') !== today_() && Date.now() - start < HOURLY_BUDGET_MS) {
+    try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
+  }
 }
 
 function gh_(path) {
@@ -246,19 +284,19 @@ function calendar_(since, now) {
   });
 }
 
-// Windows agent: POST {secret, items:[{name, file, time}]}
+// Windows agent: POST {secret, items:[{name, file, time}]} -> {ok:true, n, skipped} or {ok:false, error}
 function doPost(e) {
-  var body = JSON.parse(e.postData.contents);
-  if (body.secret !== prop_('SECRET')) return ContentService.createTextOutput('forbidden');
-  var n;
-  try {
-    n = ingest_((body.items || []).map(function (i) {
-      return { time: i.time, source: 'pc', key: 'pc:' + String(i.name).toLowerCase(), name: i.name, detail: 'edited ' + i.file, link: '' };
-    }));
-  } catch (err) { recordStatus_({ pc: statusOf_(err) }); throw err; }
+  var body, n;
+  try { body = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, error: 'bad json' }); }
+  if (!body || !prop_('SECRET') || body.secret !== prop_('SECRET')) return json_({ ok: false, error: 'forbidden' });
+  var c = cleanPcItems(body.items, new Date());
+  if (c.error) return json_({ ok: false, error: c.error });
+  try { n = ingest_(c.acts); } catch (err) { recordStatus_({ pc: statusOf_(err) }); throw err; }
   recordStatus_({ pc: statusOf_() });
-  return ContentService.createTextOutput('ok ' + n);
+  return json_({ ok: true, n: n, skipped: c.skipped });
 }
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // ---------- web app ----------
 // shortcut: the secret in the URL is the only lock on the page (needed because the PC agent posts anonymously); move to real auth for multi-user.
@@ -460,7 +498,7 @@ function morning() {
   s.focusTimes.forEach(function (hm, i) {
     var p = v.focus[i];
     if (!p) return;
-    var start = new Date(day + 'T' + hm + ':00' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'XXX'));
+    var start = new Date(day + 'T' + hm + ':00' + Utilities.formatDate(new Date(), tz_(), 'XXX'));
     var end = new Date(+start + s.focusMinutes * 60000);
     if (cal.getEvents(start, end).length) return; // never double-book
     cal.createEvent('🎯 ' + p.name, start, end, {
@@ -470,7 +508,7 @@ function morning() {
 }
 
 function evening() {
-  var day = today_(), tz = Session.getScriptTimeZone();
+  var day = today_(), tz = tz_();
   if (!settings_().push || isQuietDay(prop_('QUIET_DAYS'), day)) return;
   hourly(); // fresh data first
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { // "today" = this calendar day, not the last 24h
