@@ -12,6 +12,8 @@ Everything lives in one Google Sheet that you own. It's free and needs no server
 
 ![Today screen](screenshot-today.png)
 
+**Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) (`node demo/record.js` re-records it).
+
 ## Setup (about 15 minutes)
 
 ### 1. Google side

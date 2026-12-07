@@ -123,7 +123,7 @@ function buildView(projects, activity, now, today) {
     focus: pickFocus(projects, now, today).map(d),
     projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
-    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant'; }).sort(byRecent).map(d),
+    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; })
   };
 }
@@ -196,7 +196,10 @@ function selfTest() {
 
   var v = buildView(Q.concat(P), [{ time: ago(0.5), key: 'a', detail: 'did thing' }, { time: ago(2), key: 'b', detail: 'old' }], now, '2026-12-04');
   assert(v.wins.length === 1 && v.wins[0].name === 'a', 'wins = last 24h only');
-  assert(v.quiet.length === 1 && v.quiet[0].name === 'e', 'quiet = dormant');
+  assert(v.quiet.length === 0, 'dormant but revived/pinned today is not quiet');
+  Q[4].focusDate = '';
+  var v2 = buildView(Q, [], now, '2026-12-04');
+  assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
   return 'selfTest ok';
 }
