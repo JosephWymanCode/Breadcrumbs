@@ -52,6 +52,9 @@
   .next.empty { background:transparent; color:var(--faint); font-weight:450; padding-left:0; }
   .next.empty:hover { color:var(--amber-ink); }
   input.inline { width:100%; margin-top:10px; padding:9px 12px; border:1.5px solid var(--amber); border-radius:12px; background:var(--card); font-size:15px; outline:none; }
+  .plan { border-color:var(--amber); }
+  .plan h3 { margin:0; font-size:16px; font-weight:650; color:var(--amber-ink); }
+  .plan select { width:100%; margin-top:10px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:12px; background:var(--card); font-size:15px; }
 
   /* buttons */
   .btn { min-height:44px; padding:0 18px; border-radius:14px; border:1px solid var(--line); background:var(--card); font-weight:600; font-size:15px; cursor:pointer; }
@@ -127,7 +130,7 @@
 </nav>
 <div id="toast" role="status"></div>
 <script>
-var K = '<?= k ?>', S = null, TAB = 'today';
+var K = '<?= k ?>', S = null, TAB = 'today', PLAN = '<?= plan ?>' === 'tomorrow';
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
@@ -177,6 +180,16 @@ function focusCard(p, i) {
     left(p) + next(p) + '</article>';
 }
 
+// Opened from the evening push (?plan=tomorrow): one pick + an optional tiny step, pinned for tomorrow.
+function planCard() {
+  var first = S.focus[0] ? S.focus[0].key : '';
+  return '<article class="card plan"><h3>Tomorrow, start with…</h3>' +
+    '<select id="plan-pick" aria-label="Project for tomorrow">' + S.projects.map(function (p) {
+      return '<option value="' + esc(p.key) + '"' + (p.key === first ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+    '<input id="plan-step" class="inline" maxlength="200" placeholder="Tiny first step (optional)" aria-label="Tiny first step">' +
+    '<div class="actions"><button class="btn sm primary" data-plan="save">Save for tomorrow</button><button class="txt" data-plan="skip">Not now</button></div></article>';
+}
+
 function projRow(p) {
   var resting = p.status === 'parked' || p.status === 'dormant';
   return '<details class="proj" data-key="' + esc(p.key) + '"><summary class="item"><span class="dot s-' + esc(p.status) + '"></span>' +
@@ -203,6 +216,7 @@ function render() {
   if (TAB === 'today') {
     h += '<div class="date">' + esc(date) + '</div><h1>' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
       '<p class="lede">Pick one. Start with five minutes.</p>';
+    if (PLAN && S.projects.length) h += planCard();
     h += section('Focus');
     h += S.focus.length ? S.focus.map(focusCard).join('') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
@@ -258,6 +272,12 @@ document.addEventListener('click', function (e) {
   document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  var pl = e.target.closest('[data-plan]');
+  if (pl) {
+    PLAN = false;
+    if (pl.dataset.plan === 'save') call('planTomorrow', [$('#plan-pick').value, $('#plan-step').value.trim()], 'Saved. It\'s first up next time. Rest well.'); else render();
+    return;
+  }
   var c = e.target.closest('[data-key]'); if (!c) return;
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }

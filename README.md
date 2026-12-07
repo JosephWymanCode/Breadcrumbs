@@ -54,7 +54,7 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy.
+Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy. `EVENING_TIME` (default `18:00`, or `off`): an evening push with what you moved today, which opens a one-tap "Tomorrow, start with…" card. `WEEKLY` (default `on`, or `off`): a Sunday 7am email with the week's wins, new and quiet projects, and ideas for next week. `QUIET_DAYS` (e.g. `Sat,Sun`, default none): no pushes or calendar blocks on those days; the morning email still comes unless `QUIET_EMAIL` is `yes`. Run `setup()` again after changing `EVENING_TIME` or `WEEKLY`.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 

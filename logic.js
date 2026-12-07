@@ -155,6 +155,70 @@ function digestText(v, url) {
   };
 }
 
+// ---------- rhythms: evening wrap-up, weekly review, quiet days ----------
+// 'yyyy-MM-dd' + n days. Works on the date alone, so time zones and DST can't shift it.
+function addDays(day, n) { return new Date(+new Date(day + 'T12:00:00Z') + n * DAY_MS).toISOString().slice(0, 10); }
+
+// QUIET_DAYS like "Sat,Sun" (case-insensitive, first 3 letters count). `day` is 'yyyy-MM-dd'.
+function isQuietDay(quietDays, day) {
+  var name = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(day + 'T12:00:00Z').getUTCDay()];
+  return String(quietDays || '').split(',').some(function (d) { return d.trim().slice(0, 3).toLowerCase() === name; });
+}
+
+// "18:00" -> 18. Empty -> dflt. "off" (or anything unreadable) -> null, meaning the rhythm is turned off.
+function hourFrom(v, dflt) {
+  if (v == null || String(v).trim() === '') return dflt;
+  var m = /^(\d{1,2})(:\d{2})?$/.exec(String(v).trim()), h = m ? +m[1] : -1;
+  return h >= 0 && h <= 23 ? h : null;
+}
+
+// The day an evening plan is for: tomorrow, or the next day that isn't a quiet day (Friday -> Monday with Sat,Sun).
+function planDay(quietDays, today) {
+  for (var i = 1; i <= 7; i++) if (!isQuietDay(quietDays, addDays(today, i))) return addDays(today, i);
+  return addDays(today, 1);
+}
+
+function eveningText(v) {
+  var names = v.wins.map(function (w) { return w.name; });
+  return names.length ? 'Today you moved: ' + names.join(', ') + '. Pick tomorrow\'s first step?'
+    : 'Quiet day. That\'s allowed. Want to pick one thing for tomorrow?';
+}
+
+function weeklyText(projects, activity, now, today) {
+  var weekAgo = new Date(+now - 7 * DAY_MS), counts = {};
+  activity.forEach(function (a) {
+    if (+new Date(a.time) <= +weekAgo) return;
+    var p = findByKey(projects, a.key);
+    if (p && p.state !== 'ignored' && p.state !== 'detected') counts[p.key] = (counts[p.key] || 0) + 1;
+  });
+  var wins = projects.filter(function (p) { return counts[p.key]; }).sort(function (a, b) { return counts[b.key] - counts[a.key]; });
+  // shortcut: "new" = still waiting in the New tab and touched this week; a project kept the same week shows as a win instead.
+  var found = projects.filter(function (p) { return p.state === 'detected' && +new Date(p.lastTouched || 0) > +weekAgo; });
+  var quiet = projects.filter(function (p) { return statusFor(p, now) === 'dormant' && statusFor(p, weekAgo) !== 'dormant'; });
+  var picks = pickFocus(projects, now, today);
+  var L = [];
+  if (wins.length) {
+    L.push('WINS THIS WEEK', 'You touched ' + wins.length + (wins.length === 1 ? ' project' : ' projects') + ' this week. Nice.');
+    wins.forEach(function (p) { L.push('  ✓ ' + p.name + ' (' + counts[p.key] + (counts[p.key] === 1 ? ' update' : ' updates') + ')'); });
+  } else L.push('A quiet week. That\'s allowed. Rest counts too.');
+  if (found.length) {
+    L.push('', 'NEW THIS WEEK (keep or ignore them in the app)');
+    found.forEach(function (p) { L.push('  • ' + p.name); });
+  }
+  if (quiet.length) {
+    L.push('', 'WENT QUIET THIS WEEK (revive or park, no guilt either way)');
+    quiet.forEach(function (p) { L.push('  • ' + p.name + (p.leftOff ? ' (left off: ' + p.leftOff + ')' : '')); });
+  }
+  if (picks.length) {
+    L.push('', 'IDEAS FOR NEXT WEEK (pick one, start small)');
+    picks.forEach(function (p) { L.push('  • ' + p.name + (p.nextStep ? ' → next: ' + p.nextStep : '')); });
+  }
+  return {
+    subject: wins.length ? 'Your week: you touched ' + wins.length + (wins.length === 1 ? ' project' : ' projects') : 'Your week: a quiet one, and that\'s fine',
+    text: L.join('\n')
+  };
+}
+
 function selfTest() {
   var assert = function (c, m) { if (!c) throw new Error('selfTest failed: ' + m); };
   var now = new Date('2026-12-04T12:00:00Z'), ago = function (d) { return new Date(+now - d * DAY_MS).toISOString(); };
@@ -201,8 +265,30 @@ function selfTest() {
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
+
+  assert(addDays('2026-12-31', 1) === '2027-01-01' && addDays('2026-03-08', 1) === '2026-03-09', 'addDays crosses year and DST');
+  assert(isQuietDay('Sat, sun', '2026-12-05') && isQuietDay('Sat,Sun', '2026-12-06'), 'weekend is quiet');
+  assert(!isQuietDay('Sat,Sun', '2026-12-07') && !isQuietDay('', '2026-12-06') && !isQuietDay(null, '2026-12-06'), 'weekday / unset not quiet');
+  assert(hourFrom('18:00', 18) === 18 && hourFrom('', 18) === 18 && hourFrom(null, 7) === 7 && hourFrom('20', 18) === 20, 'hourFrom');
+  assert(hourFrom('off', 18) === null && hourFrom('25:00', 18) === null && hourFrom('6pm', 18) === null, 'hourFrom off');
+  assert(planDay('Sat,Sun', '2026-12-04') === '2026-12-07' && planDay('', '2026-12-04') === '2026-12-05', 'plan skips quiet days');
+  assert(planDay('sun,mon,tue,wed,thu,fri,sat', '2026-12-04') === '2026-12-05', 'all quiet: plain tomorrow');
+  assert(eveningText(v) === 'Today you moved: a. Pick tomorrow\'s first step?', 'evening text with wins');
+  assert(/^Quiet day\. That's allowed/.test(eveningText(v2)), 'evening text, nothing moved');
+
+  var W = [{ key: 'w1', name: 'Won', state: 'kept', lastTouched: ago(1) },
+           { key: 'w2', name: 'Faded', state: 'kept', lastTouched: ago(18), leftOff: 'draft' },   // crossed into dormant this week
+           { key: 'w3', name: 'Long gone', state: 'kept', lastTouched: ago(40) },                 // dormant for weeks: not news
+           { key: 'w4', name: 'Fresh', state: 'detected', lastTouched: ago(2) }];
+  var wk = weeklyText(W, [{ time: ago(1), key: 'w1' }, { time: ago(3), key: 'w1' }, { time: ago(7.5), key: 'w1' }, { time: ago(2), key: 'w4' }], now, '2026-12-04');
+  assert(wk.subject === 'Your week: you touched 1 project', 'weekly subject: ' + wk.subject);
+  assert(wk.text.indexOf('✓ Won (2 updates)') >= 0, 'weekly counts only the last 7 days');
+  assert(wk.text.indexOf('• Fresh') >= 0 && wk.text.indexOf('• Faded (left off: draft)') >= 0 && wk.text.indexOf('Long gone') < 0, 'weekly new + went quiet');
+  assert(/IDEAS FOR NEXT WEEK.*\n  • Won$/.test(wk.text), 'weekly picks reuse pickFocus');
+  assert(/quiet week/i.test(weeklyText(W, [], now, '2026-12-04').text), 'weekly with no wins is gentle');
+  assert(!/only|overdue|behind|failed|streak/i.test(wk.text + weeklyText([], [], now, '2026-12-04').text + eveningText(v2)), 'no-guilt copy');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, selfTest: selfTest };
