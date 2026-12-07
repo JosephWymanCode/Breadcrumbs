@@ -34,6 +34,12 @@ assert.strictEqual(rows(G, 'Projects').find(p => p.key === 'drive:taxes').goal, 
 s = G.act(K, 'goal', 'gh:blog', '');
 assert.deepStrictEqual(s.goals[0].projects.map(p => p.key), ['pc:guitar'], 'unlink');
 
+// a finished project counts as a win for its goal, not as a project that's waiting
+s = G.act(K, 'finish', 'pc:guitar');
+assert.strictEqual(s.goals[0].finished, 1);
+assert.strictEqual(s.goals[0].state, 'finished');
+s = G.act(K, 'reopen', 'pc:guitar');
+
 // delete unlinks projects
 s = G.goalAct(K, 'delete', g.id);
 assert.deepStrictEqual(s.goals.map(x => x.name), ['Home']);

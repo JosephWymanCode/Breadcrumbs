@@ -1,6 +1,8 @@
 // Pure planner logic. Runs unchanged in Google Apps Script (as a global file) and in Node (`node logic.js` runs the self-test).
-// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link}
-//   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored'
+// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link, steps, doneDate, stirred}
+//   steps: JSON [{id, text, done, doneAt}]; nextStep mirrors the first open step (digest/calendar read it)
+//   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored' | 'done' (finished on doneDate)
+//   stirred: 'yes' when a done project gets new keyed activity, so we ask "back on it?" instead of silently reopening
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
 //   key unset -> only matched to existing projects by name/alias in `text` (Gmail, Calendar)
@@ -55,7 +57,7 @@ function daysSince(time, now) {
 }
 
 function statusFor(p, now) {
-  if (p.state === 'parked' || p.state === 'detected' || p.state === 'ignored') return p.state;
+  if (p.state === 'parked' || p.state === 'detected' || p.state === 'ignored' || p.state === 'done') return p.state;
   var d = daysSince(p.lastTouched, now);
   return d < ACTIVE_DAYS ? 'active' : d <= DORMANT_DAYS ? 'cooling' : 'dormant';
 }
@@ -106,6 +108,7 @@ function applyActivity(projects, a) {
   }
   if (p.state === 'ignored') return null;
   if (p.state === 'parked') p.state = 'kept'; // you worked on it, so it's back
+  if (p.state === 'done') p.stirred = 'yes'; // finished stays finished until you say otherwise
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
     p.leftOff = a.detail || p.leftOff;
@@ -128,6 +131,85 @@ function mergeInto(projects, fromKey, intoKey) {
   return true;
 }
 
+// Projects you add yourself get a 'me:' key. No collector makes 'me:' keys, so they're never re-detected or recreated.
+function uniqueKey(projects, name) {
+  var slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '') || 'project';
+  var key = 'me:' + slug, n = 1;
+  while (findByKey(projects, key)) key = 'me:' + slug + '-' + (++n);
+  return key;
+}
+
+// A kept project you added by hand (work with no digital trail), touched now so it shows as active. null if the name is empty.
+function addManual(projects, name, now) {
+  name = String(name == null ? '' : name).trim().slice(0, 80);
+  if (!name) return null;
+  var p = { key: uniqueKey(projects, name), name: name, aliases: '', state: 'kept', lastTouched: new Date(now).toISOString(), leftOff: '', nextStep: '', focusDate: '', link: '' };
+  projects.push(p);
+  return p;
+}
+
+// An inbox thought becomes a project ('project'), a project's next step ('attach', arg = key), or is cleared ('done').
+// Marks it done and returns true, or returns false if nothing changed.
+function applyInbox(projects, item, action, arg, now) {
+  if (!item || item.state !== 'open') return false;
+  if (action === 'project') { if (!addManual(projects, item.text, now)) return false; }
+  else if (action === 'attach') { var p = findByKey(projects, arg); if (!p) return false; stepAction(p, 'step-add', item.text, now); }
+  else if (action !== 'done') return false;
+  item.state = 'done';
+  return true;
+}
+
+// ---------- micro-steps ----------
+var STEPS_MAX = 30, STEP_LEN = 200;
+function stepText(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, STEP_LEN); }
+function newStepId(steps) { return String(steps.reduce(function (m, s) { return Math.max(m, parseInt(s.id, 10) || 0); }, 0) + 1); }
+function nextOf(steps) { return steps.filter(function (s) { return !s.done; })[0] || null; }
+
+// Parsed checklist. Bad JSON -> []. An old project's lone nextStep becomes the first step.
+function stepsOf(p) {
+  var raw = [], out = [];
+  try { raw = JSON.parse(p.steps || '[]'); } catch (e) {}
+  if (!Array.isArray(raw)) raw = [];
+  raw.forEach(function (x) {
+    var t = x && typeof x === 'object' ? stepText(x.text) : '';
+    if (!t || out.length >= STEPS_MAX) return;
+    var id = String(x.id || '');
+    if (!id || out.some(function (o) { return o.id === id; })) id = newStepId(out.concat(raw.filter(function (r) { return r && typeof r === 'object'; })));
+    out.push({ id: id, text: t, done: !!x.done, doneAt: x.done ? String(x.doneAt || '') : '' });
+  });
+  if (!String(p.steps || '').trim() && stepText(p.nextStep)) out.push({ id: '1', text: stepText(p.nextStep), done: false, doneAt: '' });
+  return out;
+}
+
+function saveSteps(p, steps) {
+  p.steps = JSON.stringify(steps);
+  var n = nextOf(steps);
+  p.nextStep = n ? n.text : '';
+}
+
+// One checklist edit on project p. arg: text (step-add, note), id (step-done/top/del) or {id, text} (step-edit).
+// 'note' edits the next step (empty deletes it) or adds one. Returns the step's text when it was just ticked done, else ''.
+function stepAction(p, action, arg, now) {
+  var steps = stepsOf(p), obj = arg && typeof arg === 'object';
+  var text = stepText(obj ? arg.text : arg), id = String(obj ? arg.id : arg), out = '';
+  var s = action === 'note' ? nextOf(steps) : steps.filter(function (x) { return x.id === id; })[0];
+  if (action === 'note') action = !s ? 'step-add' : text ? 'step-edit' : 'step-del';
+  if (action === 'step-add' && text) {
+    if (steps.length >= STEPS_MAX) { var old = steps.filter(function (x) { return x.done; })[0]; if (old) steps.splice(steps.indexOf(old), 1); }
+    if (steps.length < STEPS_MAX) steps.push({ id: newStepId(steps), text: text, done: false, doneAt: '' });
+  } else if (s) {
+    if (action === 'step-edit' && text) s.text = text;
+    if (action === 'step-del') steps.splice(steps.indexOf(s), 1);
+    if (action === 'step-top') { steps.splice(steps.indexOf(s), 1); steps.unshift(s); }
+    if (action === 'step-done') { // an explicit {done} beats toggling, so a stale page can't undo a step by mistake
+      var want = obj && 'done' in arg ? !!arg.done : !s.done;
+      if (want !== s.done) { s.done = want; s.doneAt = want ? new Date(now).toISOString() : ''; out = want ? s.text : ''; }
+    }
+  }
+  saveSteps(p, steps);
+  return out;
+}
+
 function byRecent(a, b) { return +new Date(b.lastTouched || 0) - +new Date(a.lastTouched || 0); }
 
 // At most 3: today's hand-picked first, then active by recency, then the cooling one closest to going dormant.
@@ -141,11 +223,20 @@ function pickFocus(projects, now, today) {
   return out;
 }
 
+// Last n activity rows (newest first) for a project, counting merged aliases. Scans from the end and stops early.
+function trailFor(p, activity, n) {
+  var keys = [p.key].concat(aliasesOf(p)), out = [];
+  for (var i = activity.length - 1; i >= 0 && out.length < n; i--) if (keys.indexOf(activity[i].key) >= 0) out.push(activity[i]);
+  return out;
+}
+
 function decorate(p, now) {
   var o = {};
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
   o.days = daysSince(p.lastTouched, now);
+  o.steps = stepsOf(p);
+  o.nextStep = nextOf(o.steps) ? nextOf(o.steps).text : '';
   return o;
 }
 
@@ -153,24 +244,26 @@ function decorate(p, now) {
 var GOAL_MOVING_DAYS = 7, GOAL_RESTING_DAYS = 30;
 function goalsView(goals, projects, now) {
   return (goals || []).map(function (g) {
-    var ps = projects.filter(function (p) { return p.goal && p.goal === g.id && (p.state === 'kept' || p.state === 'parked'); }).sort(byRecent);
+    var mine = projects.filter(function (p) { return p.goal && p.goal === g.id; });
+    var ps = mine.filter(function (p) { return p.state === 'kept' || p.state === 'parked'; }).sort(byRecent);
     var d = ps.length ? Math.max(0, daysSince(ps[0].lastTouched, now)) : Infinity, o = {}; // clock skew can give a future time
     for (var k in g) o[k] = g[k];
     o.projects = ps.map(function (p) { return decorate(p, now); });
     o.lastMoved = ps.length ? ps[0].lastTouched : '';
     o.days = d;
-    o.state = d <= GOAL_MOVING_DAYS ? 'moving' : d <= GOAL_RESTING_DAYS ? 'resting' : 'waiting';
+    o.finished = mine.filter(function (p) { return p.state === 'done'; }).length; // finished projects are wins, never "waiting"
+    o.state = d <= GOAL_MOVING_DAYS ? 'moving' : d <= GOAL_RESTING_DAYS ? 'resting' : !ps.length && o.finished ? 'finished' : 'waiting';
     return o;
   });
 }
 
 // One grapheme (an emoji with its skin tone / ZWJ parts / flag pair), or the default seedling.
 function goalEmoji(s) {
-  var m = String(s || '').trim().match(/^(?:\p{RI}{2}|.[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:‍.[\p{M}\p{Emoji_Modifier}]*)*)/u);
+  var m = String(s || '').trim().match(/^(?:\p{RI}{2}|.[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200d.[\p{M}\p{Emoji_Modifier}]*)*)/u);
   return m && /\p{Extended_Pictographic}|\p{RI}/u.test(m[0]) ? m[0] : '🌱';
 }
 
-function buildView(projects, activity, now, today, goals) {
+function buildView(projects, activity, now, today, inbox, goals) {
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -181,13 +274,17 @@ function buildView(projects, activity, now, today, goals) {
     if (w.details.indexOf(a.detail) < 0 && w.details.length < 5) w.details.push(a.detail);
   });
   var d = function (p) { return decorate(p, now); };
+  var done = live.filter(function (p) { return p.state === 'done'; });
   return {
     today: today,
     focus: pickFocus(projects, now, today).map(d),
-    projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
+    projects: live.filter(function (p) { return p.state !== 'detected' && p.state !== 'done'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
     quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
+    finished: done.slice().sort(function (a, b) { return String(b.doneDate || '').localeCompare(String(a.doneDate || '')); }).map(d),
+    stirred: done.filter(function (p) { return p.stirred === 'yes'; }).map(d),
+    inbox: (inbox || []).filter(function (i) { return i.state === 'open'; }).reverse(), // newest first
     goals: goalsView(goals, projects, now)
   };
 }
@@ -203,6 +300,8 @@ function digestText(v, url) {
     L.push('', 'DONE IN THE LAST 24 HOURS');
     v.wins.forEach(function (w) { L.push('  ✓ ' + w.name + ': ' + w.details.join('; ')); });
   }
+  var fin = (v.finished || []).filter(function (p) { return p.doneDate && (+new Date(v.today) - +new Date(p.doneDate)) / DAY_MS < 7; });
+  if (fin.length) L.push('', 'FINISHED THIS WEEK', '  ★ ' + fin.map(function (p) { return p.name; }).join(', '));
   if (v.quiet.length) {
     L.push('', 'GOING QUIET (revive or park, no guilt either way)');
     v.quiet.slice(0, 5).forEach(function (p) {
@@ -266,7 +365,77 @@ function selfTest() {
   Q[4].focusDate = '';
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
+  assert(v2.inbox.length === 0, 'inbox defaults to empty');
+
+  var M = [{ key: 'me:learn-piano', name: 'x', aliases: '', state: 'kept' }];
+  assert(uniqueKey(M, 'Learn Piano!') === 'me:learn-piano-2', 'manual key is unique');
+  assert(uniqueKey(M, '学习') === 'me:project', 'non-latin name still gets a key');
+  var mp = addManual(M, '  Learn piano  ', now);
+  assert(mp && mp.key === 'me:learn-piano-2' && mp.state === 'kept' && statusFor(mp, now) === 'active', 'manual project is kept and active');
+  assert(addManual(M, '   ', now) === null && M.length === 2, 'empty name adds nothing');
+  assert(addManual(M, new Array(200).join('a'), now).name.length === 80, 'name capped at 80');
+  applyActivity(M, { time: ago(0), source: 'pc', key: 'pc:learn piano', name: 'Learn piano', detail: 'edited scales.txt' });
+  assert(M.length === 3 && findByKey(M, 'pc:learn piano') === mp && mp.state === 'kept', 'collector with the same name joins the manual project');
+
+  var I = [{ id: '1', text: 'call the vet', state: 'open' }, { id: '2', text: 'buy strings', state: 'open' }, { id: '3', text: 'old', state: 'done' }];
+  assert(buildView(M, [], now, '2026-12-04', I).inbox.map(function (i) { return i.id; }).join() === '2,1', 'inbox = open thoughts, newest first');
+  assert(applyInbox(M, I[0], 'project', '', now) && I[0].state === 'done' && findByKey(M, 'me:call-the-vet').state === 'kept', 'thought becomes a project');
+  assert(!applyInbox(M, I[0], 'done', '', now), 'a done thought cannot be used twice');
+  assert(!applyInbox(M, I[1], 'attach', 'nope', now) && I[1].state === 'open', 'attach to a missing project does nothing');
+  assert(applyInbox(M, I[1], 'attach', mp.key, now) && mp.nextStep === 'buy strings', 'thought becomes a next step');
+  assert(applyInbox(M, { id: '5', text: 'tune it', state: 'open' }, 'attach', mp.key, now) && mp.nextStep === 'buy strings' && stepsOf(mp).length === 2, 'attaching keeps the current next step and adds a step');
+  assert(!applyInbox(M, { id: '4', text: 'x', state: 'open' }, 'bogus', '', now), 'unknown action does nothing');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
+  assert(digestText(v, 'u').text.indexOf('FINISHED') < 0, 'no finished line when nothing finished');
+
+  // finishing: done leaves focus/quiet/projects, shows in finished (newest first), Gmail/Calendar never touch it
+  var F = [{ key: 'gh:f', name: 'fin', aliases: 'pc:f', state: 'done', doneDate: '2026-12-02', lastTouched: ago(1), focusDate: '2026-12-04' },
+           { key: 'gh:g', name: 'old', aliases: '', state: 'done', doneDate: '2026-11-01', lastTouched: ago(40) },
+           { key: 'gh:h', name: 'live', aliases: '', state: 'kept', lastTouched: ago(1) }];
+  assert(statusFor(F[0], now) === 'done', 'status done');
+  assert(pickFocus(F, now, '2026-12-04').length === 1, 'done never in focus, even pinned');
+  var vf = buildView(F, [], now, '2026-12-04');
+  assert(vf.focus.length === 1 && vf.quiet.length === 0 && vf.projects.length === 1, 'done out of focus, quiet, projects');
+  assert(vf.finished.map(function (p) { return p.name; }).join() === 'fin,old' && vf.stirred.length === 0, 'finished newest first');
+  assert(matchProject('notes on fin and old', F) === null, 'gmail/calendar never match done');
+  var dt = digestText(vf, '').text;
+  assert(dt.indexOf('FINISHED THIS WEEK') >= 0 && dt.indexOf('fin') >= 0 && dt.indexOf('old') < 0, 'digest lists only this week\'s finishes');
+  var fp = applyActivity(F, { time: ago(0), source: 'pc', key: 'pc:f', name: 'fin', detail: 'edited x' });
+  assert(fp === F[0] && fp.state === 'done' && fp.stirred === 'yes' && fp.leftOff === 'edited x', 'activity on done stirs it but keeps it done');
+  var vs = buildView(F, [], now, '2026-12-04');
+  assert(vs.stirred.length === 1 && vs.stirred[0].key === 'gh:f' && vs.focus.length === 1, 'stirred listed, still not in focus');
+  var T = [{ key: 'gh:f', detail: '1' }, { key: 'x', detail: 'no' }, { key: 'pc:f', detail: '2' }, { key: 'gh:f', detail: '3' }];
+  assert(trailFor(F[0], T, 2).map(function (a) { return a.detail; }).join() === '3,2', 'trail newest first, aliases count, capped');
+
+  // micro-steps
+  var S = { nextStep: 'open the file' };
+  assert(stepsOf(S).length === 1 && stepsOf(S)[0].text === 'open the file', 'old nextStep migrates to first step');
+  assert(stepsOf({ steps: '{bad json', nextStep: '' }).length === 0 && stepsOf({ steps: '{"a":1}' }).length === 0, 'bad steps json -> []');
+  assert(stepsOf({ steps: '[]', nextStep: 'stale' }).length === 0, 'an emptied list stays empty');
+  stepAction(S, 'step-add', 'write intro'); stepAction(S, 'step-add', '  send  it  ');
+  assert(S.nextStep === 'open the file' && stepsOf(S).map(function (x) { return x.text; }).join('|') === 'open the file|write intro|send it', 'add appends, trims');
+  assert(stepsOf(S).map(function (x) { return x.id; }).join() === '1,2,3', 'ids unique');
+  assert(stepsOf({ steps: '[{"id":"1","text":"a"},{"id":"1","text":"b"},{"text":"c"}]' }).map(function (x) { return x.id; }).join() === '1,2,3', 'duplicate/missing ids repaired');
+  assert(stepAction(S, 'step-done', '1', now) === 'open the file' && S.nextStep === 'write intro', 'done -> next one up');
+  assert(stepsOf(S)[0].doneAt === now.toISOString(), 'doneAt set');
+  stepAction(S, 'step-top', '3');
+  assert(S.nextStep === 'send it' && stepsOf(S)[0].id === '3', 'do first moves to top');
+  stepAction(S, 'step-edit', { id: '3', text: 'send it today' });
+  assert(S.nextStep === 'send it today', 'edit');
+  assert(stepAction(S, 'step-done', { id: '1', done: true }, now) === '' && stepsOf(S)[1].done, 'explicit done on a done step is a no-op, no second win');
+  assert(stepAction(S, 'step-done', '1', now) === '' && !stepsOf(S)[1].done, 'ticking again undoes, no win');
+  stepAction(S, 'step-del', '3');
+  assert(stepsOf(S).length === 2 && S.nextStep === 'open the file', 'delete');
+  stepAction(S, 'note', 'open the folder');
+  assert(S.nextStep === 'open the folder' && stepsOf(S).length === 2, 'note edits the next step');
+  var E = {}; stepAction(E, 'note', 'first');
+  assert(E.nextStep === 'first' && stepsOf(E).length === 1, 'note on empty adds');
+  stepAction(E, 'note', ''); assert(E.nextStep === '' && stepsOf(E).length === 0, 'empty note deletes it, no re-migration');
+  var F = {}; for (var i = 0; i < 35; i++) stepAction(F, 'step-add', 'x' + i + new Array(300).join('y'));
+  assert(stepsOf(F).length === STEPS_MAX && stepsOf(F)[0].text.length === STEP_LEN, 'capped at 30 steps, 200 chars');
+  stepAction(F, 'step-done', '1', now); stepAction(F, 'step-add', 'room');
+  assert(stepsOf(F).length === STEPS_MAX && stepsOf(F)[STEPS_MAX - 1].text === 'room', 'full list drops oldest done step to make room');
+  assert(decorate({ nextStep: 'a' }, now).steps.length === 1, 'view carries parsed steps');
 
   var G = [{ id: 'g1', name: 'Make music', emoji: '🎸' }, { id: 'g2', name: 'Home', emoji: '🏡' }, { id: 'g3', name: 'Someday', emoji: '🌱' }];
   var GP = [{ key: 'm1', name: 'm1', state: 'kept', goal: 'g1', lastTouched: ago(40) }, { key: 'm2', name: 'm2', state: 'kept', goal: 'g1', lastTouched: ago(2) },
@@ -274,10 +443,12 @@ function selfTest() {
   var gv = goalsView(G, GP, now);
   assert(gv[0].state === 'moving' && gv[0].days === 2 && gv[0].projects.length === 2 && gv[0].projects[0].key === 'm2', 'goal moving, newest project first');
   assert(gv[1].state === 'resting' && gv[2].state === 'waiting' && gv[2].projects.length === 0, 'resting <=30d; ignored projects do not count, no projects = waiting');
+  var gd = goalsView(G, GP.concat([{ key: 'd', name: 'd', state: 'done', goal: 'g3', lastTouched: ago(90) }]), now);
+  assert(gd[2].state === 'finished' && gd[2].finished === 1 && gd[2].projects.length === 0, 'done projects count as finished, not waiting');
   GP[1].lastTouched = ago(31);
   assert(goalsView(G, GP, now)[0].state === 'waiting', 'waiting > 30d');
   assert(buildView(GP, [], now, '2026-12-04').goals.length === 0, 'goals optional in buildView');
-  var dg = buildView(GP, [], now, '2026-12-04', G);
+  var dg = buildView(GP, [], now, '2026-12-04', null, G);
   assert(digestText(dg).text.indexOf('A goal that\'s been resting: 🎸 Make music') >= 0, 'digest names a waiting goal with kept projects');
   assert(digestText(dg).text.indexOf('Someday') < 0, 'goal with no projects is not mentioned');
   assert(goalEmoji('🎸 music') === '🎸' && goalEmoji('👩🏽‍💻x') === '👩🏽‍💻' && goalEmoji('🇺🇸🇨🇦') === '🇺🇸' && goalEmoji(' ') === '🌱' && goalEmoji('music') === '🌱' &&
@@ -304,4 +475,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };

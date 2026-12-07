@@ -1,8 +1,9 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'goal'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
+var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
@@ -265,7 +266,7 @@ function getState(k) {
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
   configure(settings_());
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_(), readRows_('Goals', GOAL_COLS));
+  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_(), readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS));
 }
 
 // add: arg = name or {name, why, emoji}. rename/why/emoji: arg = new value. delete: also unlinks its projects.
@@ -304,11 +305,58 @@ function act(k, action, key, arg) {
     if (action === 'ignore') p.state = 'ignored';
     if (action === 'park') p.state = 'parked';
     if (action === 'revive' || action === 'focus') p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_();
-    if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
+    if (action === 'note' || String(action).indexOf('step-') === 0) {
+      var now = new Date(), done = stepAction(p, action, arg, now);
+      if (done) { // a ticked step is a win: touch the project and log it like any other activity
+        var a = { time: now.toISOString(), source: 'step', key: p.key, detail: 'done: ' + done, link: '' };
+        applyActivity(projects, a);
+        appendRows_('Activity', ACT_COLS, [a]);
+      }
+    }
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
     if (action === 'goal' && (!arg || readRows_('Goals', GOAL_COLS).some(function (g) { return g.id === arg; }))) p.goal = arg ? String(arg) : '';
+    if (action === 'finish') { p.state = 'done'; p.doneDate = today_(); p.stirred = ''; }
+    if (action === 'reopen') { p.state = 'kept'; p.doneDate = ''; p.stirred = ''; }
+    if (action === 'settle') p.stirred = '';
     writeProjects_(projects);
+  });
+  return getState(k);
+}
+
+// A project's last 10 activity rows, newest first. Reads the whole Activity sheet (getState only loads 2 days).
+function getTrail(k, key) {
+  check_(k);
+  var p = findByKey(readRows_('Projects', PROJ_COLS), key);
+  return p ? trailFor(p, readRows_('Activity', ACT_COLS), 10) : [];
+}
+
+// Quick capture: a thought goes to the Inbox sheet in one step.
+function capture(k, text) {
+  check_(k);
+  text = String(text == null ? '' : text).trim().slice(0, 300);
+  if (text) withLock_(function () { appendRows_('Inbox', INBOX_COLS, [{ id: Utilities.getUuid(), time: new Date().toISOString(), text: text, state: 'open' }]); });
+  return getState(k);
+}
+
+// shortcut: done thoughts stay in the sheet and each action rewrites it; prune done rows if it ever gets slow.
+function inboxAct(k, id, action, arg) {
+  check_(k);
+  withLock_(function () {
+    var items = readRows_('Inbox', INBOX_COLS), item = items.filter(function (i) { return i.id === id; })[0];
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (!applyInbox(projects, item, action, arg, new Date())) return;
+    writeProjects_(projects);
+    writeRows_('Inbox', INBOX_COLS, items);
+  });
+  return getState(k);
+}
+
+function addProject(k, name) {
+  check_(k);
+  withLock_(function () {
+    var projects = readRows_('Projects', PROJ_COLS);
+    if (addManual(projects, name, new Date())) writeProjects_(projects);
   });
   return getState(k);
 }
