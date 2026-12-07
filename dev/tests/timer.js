@@ -26,6 +26,9 @@ assert(!proj('nope:missing'), 'never creates a project');
 G.logSession(k, 'pc:guitar', 1000);
 assert.strictEqual(acts()[1].detail, 'focused 240 min', 'caps at 240');
 
-G.__props.BODY_DOUBLE_URL = 'https://www.focusmate.com';
-assert.strictEqual(G.getState(k).bodyDoubleUrl, 'https://www.focusmate.com', 'getState exposes BODY_DOUBLE_URL');
+assert.strictEqual(G.getState(k).bodyDoubleUrl, '', 'no body-double link by default');
+G.saveSettings(k, { bodyDoubleUrl: 'https://www.focusmate.com' });
+assert.strictEqual(G.__props.BODY_DOUBLE_URL, 'https://www.focusmate.com', 'saved from Settings');
+assert.strictEqual(G.getState(k).bodyDoubleUrl, 'https://www.focusmate.com', 'getState exposes it');
+assert.throws(() => G.saveSettings(k, { bodyDoubleUrl: 'javascript:alert(1)' }), /https/, 'only http(s) links');
 console.log('timer tests ok');

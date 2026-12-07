@@ -22,6 +22,7 @@ async function run(unit, fn, opts) {
       const page = await ctx.newPage();
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      if (!opts.onboarding) await page.addInitScript(() => localStorage.setItem('bc-onboarded', '1')); // first-run cards would cover the page
       await fetch(base + '/dev/reset');
       await page.goto(base + '/');
       const shot = name => page.screenshot({ path: path.join(out, unit + '-' + name + (scheme === 'dark' ? '-dark' : '') + '.png'), fullPage: true });

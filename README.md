@@ -28,7 +28,7 @@ Everything lives in one Google Sheet that you own. It's free and needs no server
 
 ### 2. GitHub (optional)
 Create a token at <https://github.com/settings/tokens> (classic, `repo` scope, so private repos are included).
-In **Project Settings → Script Properties**, add `GITHUB_USER` = your username and `GITHUB_TOKEN` = the token.
+Open the app, tap the gear, and paste your username and the token under **GitHub**. (Or set `GITHUB_USER` and `GITHUB_TOKEN` in **Project Settings → Script Properties**.)
 
 ### 3. iPhone
 - Open your personal link in Safari, then **Share → Add to Home Screen**.
@@ -54,7 +54,7 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy. `BODY_DOUBLE_URL` (optional, e.g. `https://www.focusmate.com`) adds a "Work alongside someone" link to the focus timer.
+Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds, your GitHub login and an optional body-doubling link for the focus timer (e.g. `https://www.focusmate.com`, stored as `BODY_DOUBLE_URL`), and to see when each source last worked. A focus block is skipped if that slot is already busy.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 

@@ -9,6 +9,14 @@ run('timer', async ({ page, shot, state }) => {
   const dlg = page.locator('#timer'), time = page.locator('#tm-time');
   await shot('cards');
 
+  // body-doubling link comes from Settings
+  await page.locator('[data-set=open]').click();
+  await page.locator('[name=bodyDoubleUrl]').fill('https://www.focusmate.com');
+  await page.locator('[data-set=save]').click();
+  await page.waitForSelector('#toast.show');
+  assert.strictEqual((await state()).props.BODY_DOUBLE_URL, 'https://www.focusmate.com');
+  await page.locator('#settings [data-set=close]').first().click();
+
   // start 5 min on the first focus card
   await page.locator('.focus').first().locator('.start').click();
   await dlg.waitFor();
@@ -18,6 +26,8 @@ run('timer', async ({ page, shot, state }) => {
   assert.strictEqual(await time.textContent(), '05:00');
   assert.strictEqual(await page.locator('.presets [data-tm="5"]').getAttribute('aria-pressed'), 'true');
   assert.strictEqual(await page.locator('#tm-live').textContent(), '5 minutes left');
+  assert.strictEqual(await page.locator('#tm-bd').getAttribute('href'), 'https://www.focusmate.com');
+  assert(await page.locator('#tm-bd').isVisible(), 'body-double link shown');
 
   await page.clock.fastForward('02:00');
   assert.strictEqual(await time.textContent(), '03:00');
