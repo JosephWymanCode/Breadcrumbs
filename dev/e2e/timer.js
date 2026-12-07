@@ -28,6 +28,8 @@ run('timer', async ({ page, shot, state }) => {
   assert.strictEqual(await page.locator('#tm-live').textContent(), '5 minutes left');
   assert.strictEqual(await page.locator('#tm-bd').getAttribute('href'), 'https://www.focusmate.com');
   assert(await page.locator('#tm-bd').isVisible(), 'body-double link shown');
+  assert(await page.locator('#tm-tick').isVisible(), 'tick offered for the open step');
+  assert(await page.locator('#cap').evaluate(el => el.inert), 'floating + is not usable behind the timer');
 
   await page.clock.fastForward('02:00');
   assert.strictEqual(await time.textContent(), '03:00');
@@ -48,8 +50,12 @@ run('timer', async ({ page, shot, state }) => {
   await page.waitForFunction(() => /focused 5 min/.test(document.querySelector('.wins') && document.querySelector('.wins').textContent));
   await page.waitForTimeout(400);
   await shot('finished');
+  await page.locator('#tm-tick').click();
+  await page.waitForFunction(() => /^✓ deploy/.test(document.querySelector('#tm-step').textContent));
+  await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Step ticked. Nice.');
   await page.locator('#timer [data-tm="done"]').click();
   await dlg.waitFor({ state: 'hidden' });
+  assert(!(await state()).Projects.find(p => p.key === 'gh:breadcrumbs').nextStep, 'step ticked from the timer');
   assert(/focused 5 min/.test(await page.locator('.wins').textContent()), 'Done card shows the session');
   const acts = (await state()).Activity.filter(a => a.source === 'timer');
   assert.deepStrictEqual(acts.map(a => [a.key, a.detail]), [['gh:breadcrumbs', 'focused 5 min']], 'logged once');
