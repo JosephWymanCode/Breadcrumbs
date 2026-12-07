@@ -8,6 +8,49 @@
 var DAY_MS = 864e5;
 var ACTIVE_DAYS = 3, DORMANT_DAYS = 14, FOCUS_MAX = 3;
 
+// Apply the user's thresholds (from Settings). Anything left out goes back to its default.
+function configure(o) {
+  o = o || {};
+  ACTIVE_DAYS = +o.activeDays > 0 ? +o.activeDays : 3;
+  DORMANT_DAYS = +o.dormantDays > 0 ? +o.dormantDays : 14;
+  FOCUS_MAX = +o.focusMax > 0 ? +o.focusMax : 3;
+}
+
+// Settings from the page -> clean values, or throws a short, kind message (shown to the user).
+function cleanSettings(o) {
+  var bad = function (m) { throw new Error(m); };
+  var num = function (v, lo, hi, m) {
+    var n = Number(v);
+    if (v === '' || v == null || isNaN(n) || n % 1 || n < lo || n > hi) bad(m);
+    return n;
+  };
+  var times = (Array.isArray(o.focusTimes) ? o.focusTimes : String(o.focusTimes || '').split(','))
+    .map(function (t) { return String(t).trim(); }).filter(String);
+  if (times.length > 3) bad('Up to 3 focus times, please.');
+  times = times.map(function (t) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(t);
+    if (!m || +m[1] > 23 || +m[2] > 59) bad('Focus times look like 09:30.');
+    return ('0' + +m[1]).slice(-2) + ':' + m[2];
+  });
+  var s = {
+    focusTimes: times,
+    focusMinutes: num(o.focusMinutes, 15, 120, 'Focus blocks can be 15 to 120 minutes.'),
+    morningHour: num(o.morningHour, 0, 23, 'Pick a morning hour from 0 to 23.'),
+    email: !!o.email, push: !!o.push, blocks: !!o.blocks,
+    activeDays: num(o.activeDays, 1, 60, 'Active can be 1 to 60 days.'),
+    dormantDays: num(o.dormantDays, 2, 365, 'Quiet can be 2 to 365 days.'),
+    githubUser: String(o.githubUser || '').trim(),
+    eveningHour: o.eveningHour == null || o.eveningHour === '' || o.eveningHour === 'off' ? null : num(o.eveningHour, 0, 23, 'Pick an evening hour from 0 to 23.'),
+    weekly: !!o.weekly
+  };
+  if (s.activeDays >= s.dormantDays) bad('Active needs to be shorter than quiet.');
+  if (!/^[A-Za-z0-9-]{0,39}$/.test(s.githubUser)) bad('That GitHub username looks off.');
+  var tok = String(o.githubToken || '').trim();
+  if (tok.length > 255 || /\s/.test(tok)) bad('That GitHub token looks off.');
+  if (tok) s.githubToken = tok;
+  return s;
+}
+
 function daysSince(time, now) {
   if (!time) return Infinity;
   return Math.floor((+now - +new Date(time)) / DAY_MS);
@@ -287,8 +330,27 @@ function selfTest() {
   assert(/IDEAS FOR NEXT WEEK.*\n  • Won$/.test(wk.text), 'weekly picks reuse pickFocus');
   assert(/quiet week/i.test(weeklyText(W, [], now, '2026-12-04').text), 'weekly with no wins is gentle');
   assert(!/only|overdue|behind|failed|streak/i.test(wk.text + weeklyText([], [], now, '2026-12-04').text + eveningText(v2)), 'no-guilt copy');
+  configure({ activeDays: 1, dormantDays: 5, focusMax: 1 });
+  assert(statusFor({ state: 'kept', lastTouched: ago(2) }, now) === 'cooling', 'configured active days');
+  assert(statusFor({ state: 'kept', lastTouched: ago(6) }, now) === 'dormant', 'configured dormant days');
+  assert(pickFocus(Q, now, '2026-12-04').length === 1, 'configured focus max');
+  configure({});
+  assert(statusFor({ state: 'kept', lastTouched: ago(10) }, now) === 'cooling', 'configure({}) restores defaults');
+
+  var ok = { focusTimes: [' 9:05', '14:00'], focusMinutes: '60', morningHour: 0, email: true, push: false, blocks: true, activeDays: 3, dormantDays: 14, githubUser: 'me-1' };
+  var with_ = function (patch) { var o = {}, x; for (x in ok) o[x] = ok[x]; for (x in patch) o[x] = patch[x]; return o; };
+  var rejects = function (patch) { try { cleanSettings(with_(patch)); return false; } catch (e) { return true; } };
+  var c = cleanSettings(ok);
+  assert(c.focusTimes.join() === '09:05,14:00' && c.focusMinutes === 60 && c.morningHour === 0 && c.push === false && !('githubToken' in c), 'clean settings');
+  assert(rejects({ focusTimes: ['1:00', '2:00', '3:00', '4:00'] }) && rejects({ focusTimes: ['25:00'] }) && rejects({ focusTimes: ['noon'] }), 'bad focus times');
+  assert(rejects({ focusMinutes: 10 }) && rejects({ focusMinutes: 121 }) && rejects({ focusMinutes: '' }) && rejects({ focusMinutes: 30.5 }), 'block length 15-120');
+  assert(rejects({ morningHour: 24 }) && rejects({ morningHour: -1 }), 'morning hour 0-23');
+  assert(rejects({ activeDays: 14, dormantDays: 14 }) && !rejects({ activeDays: 13 }), 'active < dormant');
+  assert(rejects({ githubUser: 'a b' }) && rejects({ githubToken: 'has space' }), 'github fields');
+  assert(cleanSettings(with_({ githubToken: ' ghp_x ' })).githubToken === 'ghp_x', 'token trimmed');
+  assert(cleanSettings(ok).eveningHour === null && cleanSettings(with_({ eveningHour: '18', weekly: true })).eveningHour === 18 && rejects({ eveningHour: 24 }), 'evening hour, blank = off');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, selfTest: selfTest };

@@ -15,6 +15,15 @@ assert.strictEqual(G.__triggers.find(t => t.fn === 'evening').opts.atHour, 20, '
 G.__props.EVENING_TIME = 'off'; G.__props.WEEKLY = 'Off'; G.setup();
 assert.deepStrictEqual(G.__triggers.map(t => t.fn).sort(), ['hourly', 'morning'], 'rhythms can be switched off');
 
+// Settings screen: evening hour and the weekly switch re-create the triggers
+G = seeded(SEED);
+let st = G.saveSettings(G.__props.SECRET, { eveningHour: '20', weekly: false });
+assert.strictEqual(st.eveningHour, 20); assert.strictEqual(st.weekly, false);
+assert.deepStrictEqual(G.__triggers.filter(t => t.fn === 'evening').map(t => t.opts.atHour), [20], 'evening moved via Settings');
+assert(!G.__triggers.some(t => t.fn === 'weekly'), 'weekly off via Settings');
+st = G.saveSettings(G.__props.SECRET, { eveningHour: '' });
+assert.strictEqual(st.eveningHour, null); assert(!G.__triggers.some(t => t.fn === 'evening'), 'evening off via Settings');
+
 // evening push: what moved today (this calendar day, not the last 24h), and a click URL that opens the plan card
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 G = seeded(SEED);

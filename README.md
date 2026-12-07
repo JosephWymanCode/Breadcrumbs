@@ -28,7 +28,7 @@ Everything lives in one Google Sheet that you own. It's free and needs no server
 
 ### 2. GitHub (optional)
 Create a token at <https://github.com/settings/tokens> (classic, `repo` scope, so private repos are included).
-In **Project Settings → Script Properties**, add `GITHUB_USER` = your username and `GITHUB_TOKEN` = the token.
+Open the app, tap the gear, and paste your username and the token under **GitHub**. (Or set `GITHUB_USER` and `GITHUB_TOKEN` in **Project Settings → Script Properties**.)
 
 ### 3. iPhone
 - Open your personal link in Safari, then **Share → Add to Home Screen**.
@@ -54,7 +54,9 @@ To fill it straight away, run `hourly` once from the editor (it looks back 2 wee
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
 
-Settings (in Script Properties): `FOCUS_TIMES` (default `10:00,14:00,16:00`). A focus block is skipped if that slot is already busy. `EVENING_TIME` (default `18:00`, or `off`): an evening push with what you moved today, which opens a one-tap "Tomorrow, start with…" card. `WEEKLY` (default `on`, or `off`): a Sunday 7am email with the week's wins, new and quiet projects, and ideas for next week. `QUIET_DAYS` (e.g. `Sat,Sun`, default none): no pushes or calendar blocks on those days; the morning email still comes unless `QUIET_EMAIL` is `yes`. Run `setup()` again after changing `EVENING_TIME` or `WEEKLY`.
+Settings: tap the gear in the app header to change focus times (default `10:00,14:00,16:00`), block length, the morning hour, which nudges you get, the active/quiet thresholds and your GitHub login, and to see when each source last worked. A focus block is skipped if that slot is already busy.
+
+Rhythms (also in Settings): an **evening wrap-up** push (default 18:00, or Off) says what you moved today and opens a one-tap "Tomorrow, start with…" card. A **Sunday review email** at your morning hour (on by default) lists the week's wins, new projects, projects that went quiet, and ideas for next week. **Quiet days**: set the Script Property `QUIET_DAYS` (e.g. `Sat,Sun`) to skip pushes and calendar blocks on those days. Emails still come unless you also set `QUIET_EMAIL` to `yes`. A plan made the evening before a quiet day carries over to your next regular day.
 
 Ask Claude about your work: with the Google Sheets connector, try *"Read my Breadcrumbs sheet: what's going quiet?"*
 
