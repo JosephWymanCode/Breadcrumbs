@@ -126,6 +126,7 @@ function mergeInto(projects, fromKey, intoKey) {
     into.lastTouched = from.lastTouched; into.leftOff = from.leftOff; into.link = from.link || into.link;
   }
   if (into.state === 'detected') into.state = 'kept';
+  into.goal = into.goal || from.goal || '';
   projects.splice(projects.indexOf(from), 1);
   return true;
 }
@@ -239,7 +240,30 @@ function decorate(p, now) {
   return o;
 }
 
-function buildView(projects, activity, now, today, inbox) {
+// Goals give projects a "why". Their state is gentle on purpose: nothing here ever reads as failing.
+var GOAL_MOVING_DAYS = 7, GOAL_RESTING_DAYS = 30;
+function goalsView(goals, projects, now) {
+  return (goals || []).map(function (g) {
+    var mine = projects.filter(function (p) { return p.goal && p.goal === g.id; });
+    var ps = mine.filter(function (p) { return p.state === 'kept' || p.state === 'parked'; }).sort(byRecent);
+    var d = ps.length ? Math.max(0, daysSince(ps[0].lastTouched, now)) : Infinity, o = {}; // clock skew can give a future time
+    for (var k in g) o[k] = g[k];
+    o.projects = ps.map(function (p) { return decorate(p, now); });
+    o.lastMoved = ps.length ? ps[0].lastTouched : '';
+    o.days = d;
+    o.finished = mine.filter(function (p) { return p.state === 'done'; }).length; // finished projects are wins, never "waiting"
+    o.state = d <= GOAL_MOVING_DAYS ? 'moving' : d <= GOAL_RESTING_DAYS ? 'resting' : !ps.length && o.finished ? 'finished' : 'waiting';
+    return o;
+  });
+}
+
+// One grapheme (an emoji with its skin tone / ZWJ parts / flag pair), or the default seedling.
+function goalEmoji(s) {
+  var m = String(s || '').trim().match(/^(?:\p{RI}{2}|.[\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200d.[\p{M}\p{Emoji_Modifier}]*)*)/u);
+  return m && /\p{Extended_Pictographic}|\p{RI}/u.test(m[0]) ? m[0] : '🌱';
+}
+
+function buildView(projects, activity, now, today, inbox, goals) {
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -260,7 +284,8 @@ function buildView(projects, activity, now, today, inbox) {
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
     finished: done.slice().sort(function (a, b) { return String(b.doneDate || '').localeCompare(String(a.doneDate || '')); }).map(d),
     stirred: done.filter(function (p) { return p.stirred === 'yes'; }).map(d),
-    inbox: (inbox || []).filter(function (i) { return i.state === 'open'; }).reverse() // newest first
+    inbox: (inbox || []).filter(function (i) { return i.state === 'open'; }).reverse(), // newest first
+    goals: goalsView(goals, projects, now)
   };
 }
 
@@ -283,6 +308,8 @@ function digestText(v, url) {
       L.push('  • ' + p.name + ': ' + p.days + ' days' + (p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
     });
   }
+  var waiting = (v.goals || []).filter(function (g) { return g.state === 'waiting' && g.projects.some(function (p) { return p.state === 'kept'; }); })[0];
+  if (waiting) L.push('', 'A goal that\'s been resting: ' + waiting.emoji + ' ' + waiting.name);
   if (v.detected.length) L.push('', v.detected.length + ' new project(s) detected. Keep or ignore them in the app.');
   if (url) L.push('', url);
   return {
@@ -410,6 +437,22 @@ function selfTest() {
   assert(stepsOf(F).length === STEPS_MAX && stepsOf(F)[STEPS_MAX - 1].text === 'room', 'full list drops oldest done step to make room');
   assert(decorate({ nextStep: 'a' }, now).steps.length === 1, 'view carries parsed steps');
 
+  var G = [{ id: 'g1', name: 'Make music', emoji: '🎸' }, { id: 'g2', name: 'Home', emoji: '🏡' }, { id: 'g3', name: 'Someday', emoji: '🌱' }];
+  var GP = [{ key: 'm1', name: 'm1', state: 'kept', goal: 'g1', lastTouched: ago(40) }, { key: 'm2', name: 'm2', state: 'kept', goal: 'g1', lastTouched: ago(2) },
+            { key: 'h1', name: 'h1', state: 'kept', goal: 'g2', lastTouched: ago(20) }, { key: 'x', name: 'x', state: 'ignored', goal: 'g3', lastTouched: ago(0) }];
+  var gv = goalsView(G, GP, now);
+  assert(gv[0].state === 'moving' && gv[0].days === 2 && gv[0].projects.length === 2 && gv[0].projects[0].key === 'm2', 'goal moving, newest project first');
+  assert(gv[1].state === 'resting' && gv[2].state === 'waiting' && gv[2].projects.length === 0, 'resting <=30d; ignored projects do not count, no projects = waiting');
+  var gd = goalsView(G, GP.concat([{ key: 'd', name: 'd', state: 'done', goal: 'g3', lastTouched: ago(90) }]), now);
+  assert(gd[2].state === 'finished' && gd[2].finished === 1 && gd[2].projects.length === 0, 'done projects count as finished, not waiting');
+  GP[1].lastTouched = ago(31);
+  assert(goalsView(G, GP, now)[0].state === 'waiting', 'waiting > 30d');
+  assert(buildView(GP, [], now, '2026-12-04').goals.length === 0, 'goals optional in buildView');
+  var dg = buildView(GP, [], now, '2026-12-04', null, G);
+  assert(digestText(dg).text.indexOf('A goal that\'s been resting: 🎸 Make music') >= 0, 'digest names a waiting goal with kept projects');
+  assert(digestText(dg).text.indexOf('Someday') < 0, 'goal with no projects is not mentioned');
+  assert(goalEmoji('🎸 music') === '🎸' && goalEmoji('👩🏽‍💻x') === '👩🏽‍💻' && goalEmoji('🇺🇸🇨🇦') === '🇺🇸' && goalEmoji(' ') === '🌱' && goalEmoji('music') === '🌱' &&
+    goalEmoji('🏴󠁧󠁢󠁥󠁮󠁧󠁿') === '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'goalEmoji keeps one emoji grapheme');
   configure({ activeDays: 1, dormantDays: 5, focusMax: 1 });
   assert(statusFor({ state: 'kept', lastTouched: ago(2) }, now) === 'cooling', 'configured active days');
   assert(statusFor({ state: 'kept', lastTouched: ago(6) }, now) === 'dormant', 'configured dormant days');
@@ -432,4 +475,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };
