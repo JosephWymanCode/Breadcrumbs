@@ -1,5 +1,6 @@
 // Pure planner logic. Runs unchanged in Google Apps Script (as a global file) and in Node (`node logic.js` runs the self-test).
-// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link}
+// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link, skipDate, snoozeUntil, snoozedAt}
+//   skipDate = "not today" (yyyy-mm-dd); snoozeUntil = hidden from focus and Going quiet before that day (yyyy-mm-dd)
 //   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored'
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
@@ -65,6 +66,7 @@ function applyActivity(projects, a) {
   }
   if (p.state === 'ignored') return null;
   if (p.state === 'parked') p.state = 'kept'; // you worked on it, so it's back
+  if (+new Date(a.time) > +new Date(p.snoozedAt || 0)) p.snoozeUntil = ''; // real activity after the snooze wakes it
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
     p.leftOff = a.detail || p.leftOff;
@@ -86,28 +88,38 @@ function mergeInto(projects, fromKey, intoKey) {
   return true;
 }
 
+// Snoozed until a later day; on the snoozeUntil day itself it is back.
+function isSnoozed(p, today) { return !!p.snoozeUntil && p.snoozeUntil > today; }
+
+// yyyy-mm-dd plus n days.
+function addDays(day, n) { return new Date(+new Date(day + 'T12:00:00Z') + n * DAY_MS).toISOString().slice(0, 10); }
+
 function byRecent(a, b) { return +new Date(b.lastTouched || 0) - +new Date(a.lastTouched || 0); }
 
 // At most 3: today's hand-picked first, then active by recency, then the cooling one closest to going dormant.
-function pickFocus(projects, now, today) {
-  var kept = projects.filter(function (p) { return p.state === 'kept'; });
+// Skipped-today and snoozed projects are left out. opts.energy 'low' puts ones with a known next step first.
+function pickFocus(projects, now, today, opts) {
+  var kept = projects.filter(function (p) { return p.state === 'kept' && p.skipDate !== today && !isSnoozed(p, today); });
   var picked = kept.filter(function (p) { return p.focusDate === today; }).sort(byRecent);
   var active = kept.filter(function (p) { return statusFor(p, now) === 'active'; }).sort(byRecent);
   var cooling = kept.filter(function (p) { return statusFor(p, now) === 'cooling'; }).sort(byRecent).reverse();
-  var out = [];
-  picked.concat(active, cooling).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
+  var rest = active.concat(cooling), out = [];
+  if ((opts || {}).energy === 'low') rest = rest.filter(function (p) { return p.nextStep; }).concat(rest.filter(function (p) { return !p.nextStep; }));
+  picked.concat(rest).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
   return out;
 }
 
-function decorate(p, now) {
+function decorate(p, now, today) {
   var o = {};
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
+  o.snoozed = isSnoozed(p, today);
   o.days = daysSince(p.lastTouched, now);
   return o;
 }
 
-function buildView(projects, activity, now, today) {
+function buildView(projects, activity, now, today, opts) {
+  var energy = (opts || {}).energy === 'low' ? 'low' : 'normal';
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -117,13 +129,14 @@ function buildView(projects, activity, now, today) {
     var w = winsByKey[p.key] = winsByKey[p.key] || { name: p.name, details: [] };
     if (w.details.indexOf(a.detail) < 0 && w.details.length < 5) w.details.push(a.detail);
   });
-  var d = function (p) { return decorate(p, now); };
+  var d = function (p) { return decorate(p, now, today); };
   return {
     today: today,
-    focus: pickFocus(projects, now, today).map(d),
+    energy: energy,
+    focus: pickFocus(projects, now, today, { energy: energy }).map(d),
     projects: live.filter(function (p) { return p.state !== 'detected'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
-    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
+    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today && !isSnoozed(p, today); }).sort(byRecent).map(d), // revived today = not quiet
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; })
   };
 }
@@ -201,8 +214,35 @@ function selfTest() {
   var v2 = buildView(Q, [], now, '2026-12-04');
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
+
+  // flexible day: not today, snooze, low energy (Q: a active, b/c/d cooling, e dormant)
+  var T = '2026-12-04', names = function (ps) { return ps.map(function (p) { return p.name; }).join(); };
+  Q[0].skipDate = T;
+  assert(names(pickFocus(Q, now, T)) === 'd,c,b', 'not today swaps in the next one; got ' + names(pickFocus(Q, now, T)));
+  Q[0].skipDate = '2026-12-03';
+  assert(names(pickFocus(Q, now, T)) === 'a,d,c', 'yesterday\'s skip is forgotten');
+  Q[4].focusDate = T; Q[4].skipDate = T; // pinned + not today (act also clears the pin)
+  assert(names(pickFocus(Q, now, T)) === 'a,d,c', 'not today beats a pin');
+  Q[4].focusDate = ''; Q[4].skipDate = '';
+  Q[4].snoozeUntil = addDays(T, 7); Q[3].snoozeUntil = addDays(T, 3);
+  assert(addDays(T, 30) === '2027-01-03', 'addDays crosses a year');
+  var v3 = buildView(Q, [], now, T);
+  assert(v3.quiet.length === 0 && names(v3.focus) === 'a,c,b', 'snooze hides from quiet and focus; got ' + names(v3.focus));
+  assert(v3.projects.filter(function (p) { return p.snoozed; }).length === 2, 'snoozed projects stay on the list, flagged');
+  assert(digestText(v3).text.indexOf('GOING QUIET') < 0, 'digest skips snoozed');
+  assert(buildView(Q, [], now, addDays(T, 7)).quiet.length === 1, 'snooze expires on its date');
+  Q[3].snoozedAt = ago(0.5);
+  applyActivity(Q, { time: ago(1), source: 'pc', key: 'd', detail: 'from before the snooze' });
+  assert(Q[3].snoozeUntil !== '', 'activity from before the snooze keeps it');
+  applyActivity(Q, { time: ago(0), source: 'pc', key: 'd', detail: 'woke up' });
+  assert(Q[3].snoozeUntil === '', 'activity clears a snooze');
+  Q[4].snoozeUntil = '';
+  Q[2].nextStep = 'open the doc';
+  var lo = buildView(Q, [], now, T, { energy: 'low' });
+  assert(lo.energy === 'low' && lo.focus[0].name === 'c', 'low energy puts a known next step first; got ' + names(lo.focus));
+  assert(buildView(Q, [], now, T).energy === 'normal', 'energy defaults to normal');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };

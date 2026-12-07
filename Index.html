@@ -59,6 +59,17 @@
   .btn.sm { min-height:36px; padding:0 14px; font-size:14px; border-radius:12px; }
   .txt { min-height:36px; padding:0 8px; border:0; background:none; color:var(--mute); font-size:14px; cursor:pointer; }
   .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
+  .row { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; }
+  .row .txt { flex:none; }
+  .row .next, .row input.inline { flex:0 1 auto; min-width:0; }
+  .row input.inline { flex:1; }
+  .zz { color:var(--mute); font-size:13px; white-space:nowrap; }
+
+  /* energy toggle */
+  .seg { display:inline-flex; align-items:center; gap:2px; margin:6px 0 10px; padding:3px; border:1px solid var(--line); border-radius:12px; background:var(--card); font-size:14px; }
+  .seg span { color:var(--mute); padding:0 8px 0 10px; }
+  .seg button { min-height:36px; padding:0 14px; border:0; border-radius:9px; background:none; color:var(--mute); font-weight:600; cursor:pointer; }
+  .seg button[aria-pressed="true"] { background:var(--amber-soft); color:var(--amber-ink); }
 
   /* ⋯ menu */
   .menu { position:relative; flex:none; }
@@ -131,7 +142,8 @@ var K = '<?= k ?>', S = null, TAB = 'today';
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 var $ = function (sel) { return document.querySelector(sel); };
 var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come back.', park: 'Parked. It\'ll wait for you.',
-  revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved' };
+  revive: 'Welcome back. It\'s in today\'s focus.', merge: 'Merged', note: 'Next step saved',
+  skip: 'No problem. Swapped in something else.', snooze: 'Snoozed. It\'ll come back on its own.', unsnooze: 'Back on your list.' };
 
 function toast(msg) {
   var t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -166,6 +178,16 @@ function menu(items) {
   return '<details class="menu"><summary aria-label="More actions">⋯</summary><div class="pop">' + items.map(function (i) {
     return '<button ' + (i[0] === 'rename' ? 'data-edit="rename"' : 'data-a="' + i[0] + '"') + '>' + i[1] + '</button>'; }).join('') + '</div></details>';
 }
+function until(day) { return new Date(day + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+function snoozeChooser(el, card) {
+  var m = el.closest('.menu'); if (m) m.open = false;
+  var old = card.querySelector('.snz'); if (old) old.remove();
+  var d = document.createElement('div');
+  d.className = 'actions snz';
+  d.innerHTML = '<span class="zz">Snooze until…</span>' + [[3, '3 days'], [7, '1 week'], [30, '1 month']].map(function (o) {
+    return '<button class="btn sm" data-a="snooze" data-arg="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '<button class="txt" data-cancel>Cancel</button>';
+  (card.querySelector('.row, .actions') || card.lastElementChild).insertAdjacentElement('afterend', d);
+}
 function section(label, n) { return '<h2>' + label + (n != null ? '<span class="count">' + n + '</span>' : '') + '</h2>'; }
 function empty(icon, text) { return '<div class="blank"><span class="big" aria-hidden="true">' + icon + '</span>' + text + '</div>'; }
 
@@ -173,18 +195,20 @@ function focusCard(p, i) {
   var pinned = p.focusDate === S.today;
   return '<article class="card focus" data-key="' + esc(p.key) + '"><div class="top"><span class="num">' + (i + 1) + '</span>' +
     '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
-    menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['park', 'Park it'], ['rename', 'Rename']]) + '</div>' +
-    left(p) + next(p) + '</article>';
+    menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['skip', 'Not today'], ['snooze', 'Snooze until…'], ['park', 'Park it'], ['rename', 'Rename']]) + '</div>' +
+    left(p) + '<div class="row">' + next(p) + '<button class="txt" data-a="skip">Not today</button></div></article>';
 }
 
 function projRow(p) {
   var resting = p.status === 'parked' || p.status === 'dormant';
   return '<details class="proj" data-key="' + esc(p.key) + '"><summary class="item"><span class="dot s-' + esc(p.status) + '"></span>' +
-    '<span class="name">' + esc(p.name) + '</span><span class="age">' + esc(p.status === 'parked' ? '' : age(p.days)) + '</span>' +
+    '<span class="name">' + esc(p.name) + '</span>' + (p.snoozed ? '<span class="zz">💤 until ' + esc(until(p.snoozeUntil)) + '</span>' : '') +
+    '<span class="age">' + esc(p.status === 'parked' ? '' : age(p.days)) + '</span>' +
     '<svg class="chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></summary>' +
     '<div class="body">' + meta(p) + left(p) + next(p) + '<div class="actions">' +
     (resting ? '<button class="btn sm primary" data-a="revive">Revive</button>'
       : '<button class="btn sm" data-a="focus">' + (p.focusDate === S.today ? 'Unpin' : 'Pin for today') + '</button><button class="txt" data-a="park">Park</button>') +
+    (p.snoozed ? '<button class="txt" data-a="unsnooze">Unsnooze</button>' : p.status !== 'parked' ? '<button class="txt" data-a="snooze">Snooze…</button>' : '') +
     (p.link ? '<a class="txt" href="' + esc(p.link) + '" target="_blank" rel="noopener" style="line-height:36px">Open ↗</a>' : '') +
     '<button class="txt" data-edit="rename">Rename</button></div></div></details>';
 }
@@ -202,7 +226,9 @@ function render() {
 
   if (TAB === 'today') {
     h += '<div class="date">' + esc(date) + '</div><h1>' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
-      '<p class="lede">Pick one. Start with five minutes.</p>';
+      '<div class="seg" role="group" aria-label="Energy today"><span>Energy</span>' + [['low', 'Low'], ['normal', 'Normal']].map(function (o) {
+        return '<button data-energy="' + o[0] + '" aria-pressed="' + (S.energy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      '<p class="lede">' + (S.energy === 'low' ? 'Low energy day. One tiny step counts.' : 'Pick one. Start with five minutes.') + '</p>';
     h += section('Focus');
     h += S.focus.length ? S.focus.map(focusCard).join('') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
@@ -249,7 +275,7 @@ function startEdit(el, kind, key) {
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
   input.addEventListener('blur', function () { finish(true); });
   var card = el.closest('[data-key]'), menuEl = el.closest('.menu');
-  if (menuEl) { menuEl.open = false; var n = card.querySelector('[data-edit="note"]'); (n || menuEl).insertAdjacentElement('afterend', input); }
+  if (menuEl) { menuEl.open = false; var n = card.querySelector('.row, [data-edit="note"]'); (n || menuEl).insertAdjacentElement('afterend', input); }
   else el.replaceWith(input);
   input.focus();
 }
@@ -258,11 +284,15 @@ document.addEventListener('click', function (e) {
   document.querySelectorAll('details.menu[open]').forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
   var t = e.target.closest('[data-tab]');
   if (t) { TAB = t.dataset.tab; if (S) render(); window.scrollTo(0, 0); return; }
+  var en = e.target.closest('[data-energy]');
+  if (en) { if (en.dataset.energy !== S.energy) call('setEnergy', [en.dataset.energy]); return; }
+  if (e.target.closest('[data-cancel]')) { render(); return; }
   var c = e.target.closest('[data-key]'); if (!c) return;
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
-  if (a) { e.preventDefault(); act(a.dataset.a, c.dataset.key); }
+  if (a && a.dataset.a === 'snooze' && !a.dataset.arg) { e.preventDefault(); snoozeChooser(a, c); return; }
+  if (a) { e.preventDefault(); act(a.dataset.a, c.dataset.key, a.dataset.arg); }
 });
 document.addEventListener('change', function (e) {
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);

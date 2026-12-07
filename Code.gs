@@ -1,7 +1,8 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set),
+//   ENERGY (set by the app: today's energy level, resets daily).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'skipDate', 'snoozeUntil', 'snoozedAt'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
@@ -200,7 +201,16 @@ function getState(k) {
   check_(k);
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_());
+  var day = today_(), e = {};
+  try { e = JSON.parse(prop_('ENERGY') || '{}') || {}; } catch (x) {}
+  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, { energy: e.date === day ? e.level : 'normal' });
+}
+
+// Today's energy ('low' | 'normal'); it resets to normal tomorrow.
+function setEnergy(k, level) {
+  check_(k);
+  PropertiesService.getScriptProperties().setProperty('ENERGY', JSON.stringify({ date: today_(), level: level === 'low' ? 'low' : 'normal' }));
+  return getState(k);
 }
 
 function act(k, action, key, arg) {
@@ -211,7 +221,10 @@ function act(k, action, key, arg) {
     if (action === 'keep' || action === 'revive') p.state = 'kept';
     if (action === 'ignore') p.state = 'ignored';
     if (action === 'park') p.state = 'parked';
-    if (action === 'revive' || action === 'focus') p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_();
+    if (action === 'revive' || action === 'focus') { p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_(); p.snoozeUntil = ''; p.skipDate = ''; }
+    if (action === 'skip') { p.skipDate = today_(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'snooze') { var n = parseInt(arg, 10); n = isNaN(n) ? 7 : Math.min(Math.max(n, 1), 365); p.snoozeUntil = addDays(today_(), n); p.snoozedAt = new Date().toISOString(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'unsnooze') p.snoozeUntil = '';
     if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
