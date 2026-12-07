@@ -1,5 +1,6 @@
 // Pure planner logic. Runs unchanged in Google Apps Script (as a global file) and in Node (`node logic.js` runs the self-test).
-// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link}
+// A project: {key, name, aliases, state, lastTouched, leftOff, nextStep, focusDate, link, steps}
+//   steps: JSON [{id, text, done, doneAt}]; nextStep mirrors the first open step (digest/calendar read it)
 //   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored'
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
@@ -127,6 +128,57 @@ function mergeInto(projects, fromKey, intoKey) {
   return true;
 }
 
+// ---------- micro-steps ----------
+var STEPS_MAX = 30, STEP_LEN = 200;
+function stepText(t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, STEP_LEN); }
+function newStepId(steps) { return String(steps.reduce(function (m, s) { return Math.max(m, parseInt(s.id, 10) || 0); }, 0) + 1); }
+function nextOf(steps) { return steps.filter(function (s) { return !s.done; })[0] || null; }
+
+// Parsed checklist. Bad JSON -> []. An old project's lone nextStep becomes the first step.
+function stepsOf(p) {
+  var raw = [], out = [];
+  try { raw = JSON.parse(p.steps || '[]'); } catch (e) {}
+  if (!Array.isArray(raw)) raw = [];
+  raw.forEach(function (x) {
+    var t = x && typeof x === 'object' ? stepText(x.text) : '';
+    if (!t || out.length >= STEPS_MAX) return;
+    var id = String(x.id || '');
+    if (!id || out.some(function (o) { return o.id === id; })) id = newStepId(out.concat(raw.filter(function (r) { return r && typeof r === 'object'; })));
+    out.push({ id: id, text: t, done: !!x.done, doneAt: x.done ? String(x.doneAt || '') : '' });
+  });
+  if (!String(p.steps || '').trim() && stepText(p.nextStep)) out.push({ id: '1', text: stepText(p.nextStep), done: false, doneAt: '' });
+  return out;
+}
+
+function saveSteps(p, steps) {
+  p.steps = JSON.stringify(steps);
+  var n = nextOf(steps);
+  p.nextStep = n ? n.text : '';
+}
+
+// One checklist edit on project p. arg: text (step-add, note), id (step-done/top/del) or {id, text} (step-edit).
+// 'note' edits the next step (empty deletes it) or adds one. Returns the step's text when it was just ticked done, else ''.
+function stepAction(p, action, arg, now) {
+  var steps = stepsOf(p), obj = arg && typeof arg === 'object';
+  var text = stepText(obj ? arg.text : arg), id = String(obj ? arg.id : arg), out = '';
+  var s = action === 'note' ? nextOf(steps) : steps.filter(function (x) { return x.id === id; })[0];
+  if (action === 'note') action = !s ? 'step-add' : text ? 'step-edit' : 'step-del';
+  if (action === 'step-add' && text) {
+    if (steps.length >= STEPS_MAX) { var old = steps.filter(function (x) { return x.done; })[0]; if (old) steps.splice(steps.indexOf(old), 1); }
+    if (steps.length < STEPS_MAX) steps.push({ id: newStepId(steps), text: text, done: false, doneAt: '' });
+  } else if (s) {
+    if (action === 'step-edit' && text) s.text = text;
+    if (action === 'step-del') steps.splice(steps.indexOf(s), 1);
+    if (action === 'step-top') { steps.splice(steps.indexOf(s), 1); steps.unshift(s); }
+    if (action === 'step-done') { // an explicit {done} beats toggling, so a stale page can't undo a step by mistake
+      var want = obj && 'done' in arg ? !!arg.done : !s.done;
+      if (want !== s.done) { s.done = want; s.doneAt = want ? new Date(now).toISOString() : ''; out = want ? s.text : ''; }
+    }
+  }
+  saveSteps(p, steps);
+  return out;
+}
+
 function byRecent(a, b) { return +new Date(b.lastTouched || 0) - +new Date(a.lastTouched || 0); }
 
 // At most 3: today's hand-picked first, then active by recency, then the cooling one closest to going dormant.
@@ -145,6 +197,8 @@ function decorate(p, now) {
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
   o.days = daysSince(p.lastTouched, now);
+  o.steps = stepsOf(p);
+  o.nextStep = nextOf(o.steps) ? nextOf(o.steps).text : '';
   return o;
 }
 
@@ -243,6 +297,36 @@ function selfTest() {
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
 
+  // micro-steps
+  var S = { nextStep: 'open the file' };
+  assert(stepsOf(S).length === 1 && stepsOf(S)[0].text === 'open the file', 'old nextStep migrates to first step');
+  assert(stepsOf({ steps: '{bad json', nextStep: '' }).length === 0 && stepsOf({ steps: '{"a":1}' }).length === 0, 'bad steps json -> []');
+  assert(stepsOf({ steps: '[]', nextStep: 'stale' }).length === 0, 'an emptied list stays empty');
+  stepAction(S, 'step-add', 'write intro'); stepAction(S, 'step-add', '  send  it  ');
+  assert(S.nextStep === 'open the file' && stepsOf(S).map(function (x) { return x.text; }).join('|') === 'open the file|write intro|send it', 'add appends, trims');
+  assert(stepsOf(S).map(function (x) { return x.id; }).join() === '1,2,3', 'ids unique');
+  assert(stepsOf({ steps: '[{"id":"1","text":"a"},{"id":"1","text":"b"},{"text":"c"}]' }).map(function (x) { return x.id; }).join() === '1,2,3', 'duplicate/missing ids repaired');
+  assert(stepAction(S, 'step-done', '1', now) === 'open the file' && S.nextStep === 'write intro', 'done -> next one up');
+  assert(stepsOf(S)[0].doneAt === now.toISOString(), 'doneAt set');
+  stepAction(S, 'step-top', '3');
+  assert(S.nextStep === 'send it' && stepsOf(S)[0].id === '3', 'do first moves to top');
+  stepAction(S, 'step-edit', { id: '3', text: 'send it today' });
+  assert(S.nextStep === 'send it today', 'edit');
+  assert(stepAction(S, 'step-done', { id: '1', done: true }, now) === '' && stepsOf(S)[1].done, 'explicit done on a done step is a no-op, no second win');
+  assert(stepAction(S, 'step-done', '1', now) === '' && !stepsOf(S)[1].done, 'ticking again undoes, no win');
+  stepAction(S, 'step-del', '3');
+  assert(stepsOf(S).length === 2 && S.nextStep === 'open the file', 'delete');
+  stepAction(S, 'note', 'open the folder');
+  assert(S.nextStep === 'open the folder' && stepsOf(S).length === 2, 'note edits the next step');
+  var E = {}; stepAction(E, 'note', 'first');
+  assert(E.nextStep === 'first' && stepsOf(E).length === 1, 'note on empty adds');
+  stepAction(E, 'note', ''); assert(E.nextStep === '' && stepsOf(E).length === 0, 'empty note deletes it, no re-migration');
+  var F = {}; for (var i = 0; i < 35; i++) stepAction(F, 'step-add', 'x' + i + new Array(300).join('y'));
+  assert(stepsOf(F).length === STEPS_MAX && stepsOf(F)[0].text.length === STEP_LEN, 'capped at 30 steps, 200 chars');
+  stepAction(F, 'step-done', '1', now); stepAction(F, 'step-add', 'room');
+  assert(stepsOf(F).length === STEPS_MAX && stepsOf(F)[STEPS_MAX - 1].text === 'room', 'full list drops oldest done step to make room');
+  assert(decorate({ nextStep: 'a' }, now).steps.length === 1, 'view carries parsed steps');
+
   configure({ activeDays: 1, dormantDays: 5, focusMax: 1 });
   assert(statusFor({ state: 'kept', lastTouched: ago(2) }, now) === 'cooling', 'configured active days');
   assert(statusFor({ state: 'kept', lastTouched: ago(6) }, now) === 'dormant', 'configured dormant days');
@@ -265,4 +349,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, digestText: digestText, mergeInto: mergeInto, stepsOf: stepsOf, stepAction: stepAction, selfTest: selfTest };

@@ -1,7 +1,7 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
 
@@ -276,7 +276,14 @@ function act(k, action, key, arg) {
     if (action === 'ignore') p.state = 'ignored';
     if (action === 'park') p.state = 'parked';
     if (action === 'revive' || action === 'focus') p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_();
-    if (action === 'note') p.nextStep = String(arg || '').slice(0, 200);
+    if (action === 'note' || String(action).indexOf('step-') === 0) {
+      var now = new Date(), done = stepAction(p, action, arg, now);
+      if (done) { // a ticked step is a win: touch the project and log it like any other activity
+        var a = { time: now.toISOString(), source: 'step', key: p.key, detail: 'done: ' + done, link: '' };
+        applyActivity(projects, a);
+        appendRows_('Activity', ACT_COLS, [a]);
+      }
+    }
     if (action === 'rename' && arg) p.name = String(arg).slice(0, 80);
     if (action === 'merge') mergeInto(projects, key, arg);
     writeProjects_(projects);
