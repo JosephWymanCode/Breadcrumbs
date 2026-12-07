@@ -49,4 +49,21 @@ assert.strictEqual(byKey('gh:blog').leftOff, 'commit: draft post on focus', 'unt
 G.restore(K, [{ key: 'pc:taxes, 2026', name: 'Taxes, 2026', state: 'kept' }]);
 assert.strictEqual(byKey('pc:taxes, 2026').name, 'Taxes, 2026');
 
+// finish, snooze and step-del undo through the columns they touch
+let b = snap('gh:breadcrumbs');
+G.act(K, 'finish', 'gh:breadcrumbs');
+G.restore(K, [{ key: b.key, state: b.state, doneDate: b.doneDate, stirred: b.stirred }]);
+assert.strictEqual(byKey('gh:breadcrumbs').state, 'kept', 'finish undone');
+G.act(K, 'snooze', 'gh:breadcrumbs', 3);
+G.restore(K, [{ key: b.key, snoozeUntil: '', snoozedAt: '' }]);
+assert.strictEqual(byKey('gh:breadcrumbs').snoozeUntil, '', 'snooze undone');
+G.act(K, 'step-add', 'gh:breadcrumbs', 'write tests');
+b = snap('gh:breadcrumbs');
+const id = JSON.parse(b.steps).filter(x => x.text === 'write tests')[0].id;
+G.act(K, 'step-del', 'gh:breadcrumbs', id);
+assert(!/write tests/.test(byKey('gh:breadcrumbs').steps));
+G.restore(K, [{ key: b.key, steps: JSON.parse(b.steps), nextStep: b.nextStep }]); // parsed array is stored as JSON
+assert(/write tests/.test(byKey('gh:breadcrumbs').steps), 'step-del undone');
+assert.strictEqual(byKey('gh:breadcrumbs').steps, b.steps);
+
 console.log('restore ok');
