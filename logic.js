@@ -3,6 +3,7 @@
 //   steps: JSON [{id, text, done, doneAt}]; nextStep mirrors the first open step (digest/calendar read it)
 //   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored' | 'done' (finished on doneDate)
 //   stirred: 'yes' when a done project gets new keyed activity, so we ask "back on it?" instead of silently reopening
+//   skipDate = "not today" (yyyy-mm-dd); snoozeUntil = hidden from focus and Going quiet before that day (yyyy-mm-dd); snoozedAt = when
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
 //   key unset -> only matched to existing projects by name/alias in `text` (Gmail, Calendar)
@@ -109,6 +110,7 @@ function applyActivity(projects, a) {
   if (p.state === 'ignored') return null;
   if (p.state === 'parked') p.state = 'kept'; // you worked on it, so it's back
   if (p.state === 'done') p.stirred = 'yes'; // finished stays finished until you say otherwise
+  if (+new Date(a.time) > +new Date(p.snoozedAt || 0)) p.snoozeUntil = ''; // real activity after the snooze wakes it
   if (!p.lastTouched || +new Date(a.time) >= +new Date(p.lastTouched)) {
     p.lastTouched = new Date(a.time).toISOString();
     p.leftOff = a.detail || p.leftOff;
@@ -210,16 +212,24 @@ function stepAction(p, action, arg, now) {
   return out;
 }
 
+// Snoozed until a later day; on the snoozeUntil day itself it is back.
+function isSnoozed(p, today) { return !!p.snoozeUntil && p.snoozeUntil > today; }
+
+// yyyy-mm-dd plus n days.
+function addDays(day, n) { return new Date(+new Date(day + 'T12:00:00Z') + n * DAY_MS).toISOString().slice(0, 10); }
+
 function byRecent(a, b) { return +new Date(b.lastTouched || 0) - +new Date(a.lastTouched || 0); }
 
 // At most 3: today's hand-picked first, then active by recency, then the cooling one closest to going dormant.
-function pickFocus(projects, now, today) {
-  var kept = projects.filter(function (p) { return p.state === 'kept'; });
+// Skipped-today and snoozed projects are left out. opts.energy 'low' puts ones with an open next step first.
+function pickFocus(projects, now, today, opts) {
+  var kept = projects.filter(function (p) { return p.state === 'kept' && p.skipDate !== today && !isSnoozed(p, today); });
   var picked = kept.filter(function (p) { return p.focusDate === today; }).sort(byRecent);
   var active = kept.filter(function (p) { return statusFor(p, now) === 'active'; }).sort(byRecent);
   var cooling = kept.filter(function (p) { return statusFor(p, now) === 'cooling'; }).sort(byRecent).reverse();
-  var out = [];
-  picked.concat(active, cooling).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
+  var rest = active.concat(cooling), out = [];
+  if ((opts || {}).energy === 'low') rest = rest.filter(function (p) { return p.nextStep; }).concat(rest.filter(function (p) { return !p.nextStep; }));
+  picked.concat(rest).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
   return out;
 }
 
@@ -230,10 +240,11 @@ function trailFor(p, activity, n) {
   return out;
 }
 
-function decorate(p, now) {
+function decorate(p, now, today) {
   var o = {};
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
+  o.snoozed = isSnoozed(p, today);
   o.days = daysSince(p.lastTouched, now);
   o.steps = stepsOf(p);
   o.nextStep = nextOf(o.steps) ? nextOf(o.steps).text : '';
@@ -263,7 +274,9 @@ function goalEmoji(s) {
   return m && /\p{Extended_Pictographic}|\p{RI}/u.test(m[0]) ? m[0] : '🌱';
 }
 
-function buildView(projects, activity, now, today, inbox, goals) {
+function buildView(projects, activity, now, today, inbox, goals, opts) {
+  var energy = (opts || {}).energy === 'low' ? 'low' : 'normal';
+  var focus = pickFocus(projects, now, today, { energy: energy });
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {};
   activity.forEach(function (a) {
@@ -273,14 +286,17 @@ function buildView(projects, activity, now, today, inbox, goals) {
     var w = winsByKey[p.key] = winsByKey[p.key] || { name: p.name, details: [] };
     if (w.details.indexOf(a.detail) < 0 && w.details.length < 5) w.details.push(a.detail);
   });
-  var d = function (p) { return decorate(p, now); };
+  var d = function (p) { return decorate(p, now, today); };
   var done = live.filter(function (p) { return p.state === 'done'; });
   return {
     today: today,
-    focus: pickFocus(projects, now, today).map(d),
+    energy: energy,
+    focus: focus.map(d),
+    // everything that could be in focus was set aside today (not today / snooze): Today says so kindly
+    cleared: !focus.length && projects.some(function (p) { return p.state === 'kept' && (p.skipDate === today || isSnoozed(p, today)); }),
     projects: live.filter(function (p) { return p.state !== 'detected' && p.state !== 'done'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
-    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today; }).sort(byRecent).map(d), // revived today = not quiet
+    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today && !isSnoozed(p, today); }).sort(byRecent).map(d), // revived today = not quiet
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
     finished: done.slice().sort(function (a, b) { return String(b.doneDate || '').localeCompare(String(a.doneDate || '')); }).map(d),
     stirred: done.filter(function (p) { return p.stirred === 'yes'; }).map(d),
@@ -388,6 +404,37 @@ function selfTest() {
   assert(digestText(v, 'u').text.indexOf('✓ a: did thing') >= 0, 'digest lists wins');
   assert(digestText(v, 'u').text.indexOf('FINISHED') < 0, 'no finished line when nothing finished');
 
+  // flexible day: not today, snooze, low energy (Q: a active, b/c/d cooling, e dormant)
+  var TD = '2026-12-04', names = function (ps) { return ps.map(function (p) { return p.name; }).join(); };
+  Q[0].skipDate = TD;
+  assert(names(pickFocus(Q, now, TD)) === 'd,c,b', 'not today swaps in the next one; got ' + names(pickFocus(Q, now, TD)));
+  Q[0].skipDate = '2026-12-03';
+  assert(names(pickFocus(Q, now, TD)) === 'a,d,c', 'yesterday\'s skip is forgotten');
+  Q[4].focusDate = TD; Q[4].skipDate = TD; // pinned + not today (act also clears the pin)
+  assert(names(pickFocus(Q, now, TD)) === 'a,d,c', 'not today beats a pin');
+  Q[4].focusDate = ''; Q[4].skipDate = '';
+  Q[4].snoozeUntil = addDays(TD, 7); Q[3].snoozeUntil = addDays(TD, 3);
+  assert(addDays(TD, 30) === '2027-01-03', 'addDays crosses a year');
+  var v3 = buildView(Q, [], now, TD);
+  assert(v3.quiet.length === 0 && names(v3.focus) === 'a,c,b' && !v3.cleared, 'snooze hides from quiet and focus; got ' + names(v3.focus));
+  assert(v3.projects.filter(function (p) { return p.snoozed; }).length === 2, 'snoozed projects stay on the list, flagged');
+  assert(digestText(v3).text.indexOf('GOING QUIET') < 0, 'digest skips snoozed');
+  assert(buildView(Q, [], now, addDays(TD, 7)).quiet.length === 1, 'snooze expires on its date');
+  Q[3].snoozedAt = ago(0.5);
+  applyActivity(Q, { time: ago(1), source: 'pc', key: 'd', detail: 'from before the snooze' });
+  assert(Q[3].snoozeUntil !== '', 'activity from before the snooze keeps it');
+  applyActivity(Q, { time: ago(0), source: 'pc', key: 'd', detail: 'woke up' });
+  assert(Q[3].snoozeUntil === '', 'activity clears a snooze');
+  Q[4].snoozeUntil = '';
+  Q[2].nextStep = 'open the doc';
+  var lo = buildView(Q, [], now, TD, null, null, { energy: 'low' });
+  assert(lo.energy === 'low' && lo.focus[0].name === 'c', 'low energy puts an open next step first; got ' + names(lo.focus));
+  assert(buildView(Q, [], now, TD).energy === 'normal', 'energy defaults to normal');
+  var CD = [{ key: 'x', name: 'x', state: 'kept', lastTouched: ago(1), skipDate: TD }, { key: 'y', name: 'y', state: 'kept', lastTouched: ago(5), snoozeUntil: addDays(TD, 3) }];
+  assert(buildView(CD, [], now, TD).cleared, 'all set aside = cleared deck');
+  assert(!buildView([], [], now, TD).cleared, 'nothing kept is not a cleared deck');
+  Q[2].nextStep = '';
+
   // finishing: done leaves focus/quiet/projects, shows in finished (newest first), Gmail/Calendar never touch it
   var F = [{ key: 'gh:f', name: 'fin', aliases: 'pc:f', state: 'done', doneDate: '2026-12-02', lastTouched: ago(1), focusDate: '2026-12-04' },
            { key: 'gh:g', name: 'old', aliases: '', state: 'done', doneDate: '2026-11-01', lastTouched: ago(40) },
@@ -475,4 +522,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };

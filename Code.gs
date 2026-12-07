@@ -1,7 +1,8 @@
 // Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN, STATUS (set by the script); the rest are edited in the app's Settings (see settings_).
+//   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal', 'skipDate', 'snoozeUntil', 'snoozedAt'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
@@ -266,7 +267,17 @@ function getState(k) {
   var since = Date.now() - 2 * DAY_MS;
   var acts = readRows_('Activity', ACT_COLS).filter(function (a) { return +new Date(a.time) > since; });
   configure(settings_());
-  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), today_(), readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS));
+  var day = today_(), e = {};
+  try { e = JSON.parse(prop_('ENERGY') || '{}') || {}; } catch (x) {}
+  return buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
+    { energy: e.date === day ? e.level : 'normal' });
+}
+
+// Today's energy ('low' | 'normal'); it resets to normal tomorrow.
+function setEnergy(k, level) {
+  check_(k);
+  PropertiesService.getScriptProperties().setProperty('ENERGY', JSON.stringify({ date: today_(), level: level === 'low' ? 'low' : 'normal' }));
+  return getState(k);
 }
 
 // add: arg = name or {name, why, emoji}. rename/why/emoji: arg = new value. delete: also unlinks its projects.
@@ -304,7 +315,11 @@ function act(k, action, key, arg) {
     if (action === 'keep' || action === 'revive') p.state = 'kept';
     if (action === 'ignore') p.state = 'ignored';
     if (action === 'park') p.state = 'parked';
-    if (action === 'revive' || action === 'focus') p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_();
+    if (action === 'revive' || action === 'focus') { p.focusDate = p.focusDate === today_() && action === 'focus' ? '' : today_(); p.snoozeUntil = ''; p.skipDate = ''; }
+    var open = p.state !== 'done'; // finished projects are never in focus, so there is nothing to set aside
+    if (action === 'skip' && open) { p.skipDate = today_(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'snooze' && open) { var n = parseInt(arg, 10); n = isNaN(n) ? 7 : Math.min(Math.max(n, 1), 365); p.snoozeUntil = addDays(today_(), n); p.snoozedAt = new Date().toISOString(); if (p.focusDate === today_()) p.focusDate = ''; }
+    if (action === 'unsnooze') p.snoozeUntil = '';
     if (action === 'note' || String(action).indexOf('step-') === 0) {
       var now = new Date(), done = stepAction(p, action, arg, now);
       if (done) { // a ticked step is a win: touch the project and log it like any other activity
