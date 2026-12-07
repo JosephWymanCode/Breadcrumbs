@@ -1,14 +1,14 @@
 // Local dev server: the real Index.html + Code.gs + logic.js on fake Apps Script services, with seeded data.
-//   npm run dev              -> http://localhost:8787  (PORT=, SEED=path/to/seed.json, TZ_NAME=Area/City)
+//   npm run dev              -> http://localhost:8787  (PORT=, SEED=path/to/seed.json, TZ_NAME=Area/City, FRESH=1 for a not-set-up copy)
 // The page gets a google.script.run shim that POSTs to /rpc/<fn>; the server calls that Code.gs function.
 // It also exposes /dev/reset (reseed) and /dev/state (raw sheets as JSON) for tests.
 const http = require('http'), path = require('path');
-const { seeded, rows } = require('./gas');
+const { load, seeded, rows } = require('./gas');
 
 const PORT = +process.env.PORT || 8787;
 const SEED = process.env.SEED || path.join(__dirname, 'seed.json');
 let G;
-const reset = () => { G = seeded(SEED, { tz: process.env.TZ_NAME }); };
+const reset = () => { G = process.env.FRESH ? load({ tz: process.env.TZ_NAME }) : seeded(SEED, { tz: process.env.TZ_NAME }); };
 reset();
 
 const shim = `<script>

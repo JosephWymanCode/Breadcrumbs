@@ -10,7 +10,7 @@ const freePort = () => new Promise(res => { const s = net.createServer().listen(
 async function run(unit, fn, opts) {
   opts = opts || {};
   const port = await freePort(), base = 'http://localhost:' + port;
-  const env = Object.assign({}, process.env, { PORT: String(port) }, opts.seed ? { SEED: opts.seed } : {});
+  const env = Object.assign({}, process.env, { PORT: String(port) }, opts.seed ? { SEED: opts.seed } : {}, opts.fresh ? { FRESH: '1' } : {});
   const srv = spawn(process.execPath, [path.join(__dirname, '..', 'serve.js')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((res, rej) => { srv.stdout.on('data', d => { if (/localhost/.test(d)) res(); }); srv.on('exit', c => rej(new Error('server exited ' + c))); });
   const out = path.join(__dirname, '..', 'out'); fs.mkdirSync(out, { recursive: true });

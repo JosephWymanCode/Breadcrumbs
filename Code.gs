@@ -1,4 +1,4 @@
-// Breadcrumbs: Apps Script backend. Run setup() once, then deploy as a web app (see README).
+// Breadcrumbs: Apps Script backend. Deploy as a web app and open it to set up (or run setup() once from the editor). See README.
 // Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, LAST_RUN (set by setup), GITHUB_USER, GITHUB_TOKEN, FOCUS_TIMES (you set).
 
 var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link'];
@@ -188,10 +188,20 @@ function doPost(e) {
 // ---------- web app ----------
 // shortcut: the secret in the URL is the only lock on the page (needed because the PC agent posts anonymously); move to real auth for multi-user.
 function doGet(e) {
+  if (!prop_('SHEET_ID')) return HtmlService.createHtmlOutputFromFile('Setup').setTitle('Set up Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   if ((e.parameter || {}).k !== prop_('SECRET')) return HtmlService.createHtmlOutput('Not found');
   var t = HtmlService.createTemplateFromFile('Index');
   t.k = prop_('SECRET');
   return t.evaluate().setTitle('Breadcrumbs').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// The one page call without k: the first visitor of a brand-new deployment is the owner, because only the owner knows the URL at that point.
+function firstRunSetup() {
+  return withLock_(function () {
+    if (prop_('SHEET_ID')) throw new Error('already set up');
+    setup();
+    return { link: appUrl_(), topic: prop_('NTFY_TOPIC') };
+  });
 }
 
 function check_(k) { if (k !== prop_('SECRET')) throw new Error('forbidden'); }
