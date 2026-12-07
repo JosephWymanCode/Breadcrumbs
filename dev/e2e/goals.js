@@ -3,7 +3,6 @@ const assert = require('assert');
 const { run } = require('./_lib');
 
 run('goals', async ({ page, shot, state }) => {
-  page.on('dialog', d => d.accept());
   await page.waitForSelector('.focus');
   await page.locator('nav [data-tab=goals]').click();
   await page.waitForSelector('text=Make music');
@@ -56,6 +55,7 @@ run('goals', async ({ page, shot, state }) => {
   // delete unlinks projects
   await page.locator('[data-goal] .menu summary').click();
   await page.locator('[data-goal] [data-a=delete]').click();
+  await page.waitForSelector('text=Goal removed'); // toast, no blocking dialog
   await page.waitForSelector('text=Make music'); // back to the empty state example
   const s = await state();
   assert.strictEqual(s.Goals.length, 0);
