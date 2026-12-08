@@ -20,9 +20,10 @@ function appUrl_() { return ScriptApp.getService().getUrl() + '?k=' + prop_('SEC
 function setup() {
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SHEET_ID')) {
-    var ss = SpreadsheetApp.create('Breadcrumbs');
-    ss.getSheets()[0].setName('Projects');
-    ss.insertSheet('Activity');
+    var bound = null;
+    try { bound = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {} // a copy of the template Sheet: use that Sheet (see docs/template.md)
+    var ss = bound || SpreadsheetApp.create('Breadcrumbs');
+    if (!bound) { ss.getSheets()[0].setName('Projects'); ss.insertSheet('Activity'); }
     props.setProperty('SHEET_ID', ss.getId());
   }
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });

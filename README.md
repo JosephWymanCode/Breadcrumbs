@@ -8,7 +8,19 @@ Breadcrumbs is a planner you never have to fill in. It quietly notices what you 
 
 **Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) To re-record it: `npm install && npx playwright install chromium`, put ffmpeg on your PATH, then run `node demo/record.js`.
 
-## Install in about 10 minutes
+## Install in about 5 minutes
+
+You need a Google account and a computer (not a phone) for this part. You don't need to know how to code.
+
+1. **Copy the template.** Open [the Breadcrumbs template](https://docs.google.com/spreadsheets/d/TEMPLATE_ID/copy) and click **Make a copy**. This gives you your own Sheet with Breadcrumbs inside it.
+2. **Open the script.** In your copy, click **Extensions → Apps Script**.
+3. **Deploy.** Click the blue **Deploy** button → **New deployment**. Click the gear next to **Select type** and pick **Web app**. Set **Execute as: Me** and **Who has access: Anyone**. Click **Deploy**.
+4. **Allow it.** Click **Authorize access** and pick your account. You'll see **"Google hasn't verified this app"**. That's expected: it's your own copy, not an app from a company. Click **Advanced**, then **Go to Breadcrumbs (unsafe)**, then **Allow**. ([What it reads](docs/privacy.md).)
+5. **Open it and press "Set up Breadcrumbs".** Copy the **Web app** URL (it ends in `/exec`), open it in a new tab straight away, and press the button. It shows your **personal link**: bookmark it, and keep it private.
+
+Your projects are stored in the Sheet you copied. The rest of this section is the same install done by hand, if you'd rather not use the template.
+
+## Install by hand in about 10 minutes
 
 You need a Google account and a computer (not a phone) for this part. You don't need to know how to code. Each step is one thing to do.
 

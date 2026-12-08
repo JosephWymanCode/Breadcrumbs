@@ -68,6 +68,8 @@ function load(opts) {
   ctx.SpreadsheetApp = {
     create(name) { const id = 'sheet-' + Object.keys(books).length; books[id] = makeSpreadsheet(id); return books[id]; },
     openById(id) { if (!books[id]) throw new Error('No spreadsheet ' + id); return books[id]; },
+    // opts.bound: the script lives in a Sheet (the template copy); otherwise it is standalone and this returns null
+    getActiveSpreadsheet: () => (opts.bound ? (books.bound = books.bound || makeSpreadsheet('bound')) : null),
   };
   ctx.LockService = { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) };
   const fmt = (d, tz, f) => {
