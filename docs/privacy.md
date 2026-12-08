@@ -35,7 +35,7 @@ Anyone with your **personal link** (the one ending in `?k=...`). Without the rig
 
 1. **Stop it:** go to <https://script.google.com>, find **Breadcrumbs**, click **⋮ → Remove**. This also stops the hourly and morning runs.
 2. **Delete your data:** in Google Drive, delete the **Breadcrumbs** Sheet, then empty the Trash.
-3. **Calendar:** focus blocks it made are normal events with 🎯 in the title. Delete any you don't want.
+3. **Calendar:** focus blocks it made are normal events with 🎯 in the title. Delete any you don't want. Breadcrumbs only edits or removes its own blocks (they end with `#breadcrumbs`), never your other events.
 4. **Revoke access:** at <https://myaccount.google.com/permissions>, find **Breadcrumbs** and click **Remove access**.
 5. **Computer agent (if installed):**
    - Windows: in PowerShell, run `Unregister-ScheduledTask Breadcrumbs`, then delete `%LOCALAPPDATA%\breadcrumbs`.

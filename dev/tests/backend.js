@@ -62,13 +62,9 @@ assert.strictEqual(byKey('gh:newthing').leftOff, 'commit: first commit', 'github
 assert.strictEqual(byKey('drive:fold1').name, 'Garden', 'drive folder becomes a project');
 assert.strictEqual(byKey('drive:taxes').leftOff, 'email: Re: Taxes 2026 receipts', 'sent mail matches a kept project');
 
-// morning: email + push + calendar blocks, never double-booked
+// morning: email + push (calendar blocks depend on the clock: dev/tests/calendar.js)
 G.morning();
 assert.strictEqual(G.__sent.length, 1, 'one digest email');
 assert(G.__fetched.some(f => /ntfy\.sh/.test(f.url)), 'push sent');
-const blocks = G.__events.length;
-assert(blocks >= 1 && blocks <= 3, 'focus blocks created: ' + blocks);
-G.morning();
-assert.strictEqual(G.__events.length, blocks, 'second morning does not double-book');
 
 console.log('backend ok');

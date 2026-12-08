@@ -42,7 +42,7 @@ G.setup();
 assert.deepStrictEqual(morningAt(), [0], 'setup keeps the saved morning hour');
 
 // morning respects the switches and the block length
-G = seeded(SEED); const k2 = G.__props.SECRET;
+G = seeded(SEED, { now: new Date('2026-12-08T07:00:00-05:00') }); const k2 = G.__props.SECRET; // a morning, so blocks are due
 G.saveSettings(k2, { email: false, push: false, blocks: false });
 G.morning();
 assert.strictEqual(G.__sent.length, 0, 'no email when off');

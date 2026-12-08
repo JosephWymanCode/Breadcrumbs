@@ -1,5 +1,5 @@
 // In-memory fake of the Apps Script services Code.gs uses. load() runs the real logic.js + Code.gs in one vm context.
-// Recorders: ctx.__sent (mail), ctx.__fetched (UrlFetch), ctx.__events (calendar). Stubs: ctx.__gmail, ctx.__drive, ctx.__github.
+// Recorders: ctx.__sent (mail), ctx.__fetched (UrlFetch), ctx.__events (calendar; allDay: true for all-day). Stubs: ctx.__gmail, ctx.__drive, ctx.__github.
 const vm = require('vm'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 
@@ -51,8 +51,10 @@ function load(opts) {
   opts = opts || {};
   const props = Object.assign({}, opts.props || {});
   const books = {};
+  // opts.now freezes the clock (new Date() and Date.now()) for code under test
+  const Clock = opts.now == null ? Date : class extends Date { constructor(...a) { super(...(a.length ? a : [+opts.now])); } static now() { return +opts.now; } };
   const ctx = {
-    console, JSON, Math, Date, String, Number, Object, Array, RegExp, Error, encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isNaN,
+    console, JSON, Math, Date: Clock, String, Number, Object, Array, RegExp, Error, encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isNaN,
     __sent: [], __fetched: [], __events: [], __triggers: [], __gmail: [], __drive: [], __github: null, __tz: opts.tz || 'America/New_York',
   };
   const store = {
@@ -105,11 +107,13 @@ function load(opts) {
       return { getResponseCode: () => 200, getContentText: () => 'ok' };
     },
   };
-  const ev = e => ({ getTitle: () => e.title, getDescription: () => e.description || '', getStartTime: () => e.start, getEndTime: () => e.end });
+  const ev = e => ({ getTitle: () => e.title, getDescription: () => e.description || '', getStartTime: () => e.start, getEndTime: () => e.end,
+    isAllDayEvent: () => !!e.allDay, setTitle: t => { e.title = t; }, setDescription: d => { e.description = d; },
+    deleteEvent: () => { ctx.__events.splice(ctx.__events.indexOf(e), 1); } });
   ctx.CalendarApp = {
     getDefaultCalendar: () => ({
       getEvents: (s, e) => ctx.__events.filter(x => x.start < e && x.end > s).map(ev),
-      createEvent: (title, start, end, o) => { ctx.__events.push({ title, start, end, description: (o || {}).description || '' }); },
+      createEvent: (title, start, end, o) => { const x = { title, start, end, description: (o || {}).description || '' }; ctx.__events.push(x); return ev(x); },
       getTimeZone: () => ctx.__tz,
     }),
   };
@@ -160,7 +164,7 @@ function seeded(seedFile, opts) {
   const ctx = load(opts);
   ctx.setup();
   if (seedFile) {
-    const seed = JSON.parse(fs.readFileSync(seedFile, 'utf8')), now = Date.now();
+    const seed = JSON.parse(fs.readFileSync(seedFile, 'utf8')), now = opts && opts.now != null ? +opts.now : Date.now();
     const t = v => (typeof v === 'string' && /^-?\d+(\.\d+)?d$/.test(v) ? new Date(now + parseFloat(v) * 864e5).toISOString() : v);
     const fix = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'time' || k === 'lastTouched' ? t(v) : v]));
     ctx.writeProjects_((seed.projects || []).map(fix));

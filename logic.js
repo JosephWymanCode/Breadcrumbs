@@ -352,6 +352,45 @@ function digestText(v, url) {
   };
 }
 
+// ---------- calendar sync ----------
+// A focus block's text. The last line tags it with the project key, so the hourly sync can find it again.
+function blockText(p, url, tag) {
+  var open = (p.steps || []).filter(function (s) { return !s.done; }).map(function (s) { return s.text; });
+  var L = [open.length ? 'Next: ' + open[0] : 'Left off: ' + (p.leftOff || '?')];
+  if (open.length > 1) L.push('Then: ' + open.slice(1, 4).join('; ') + (open.length > 4 ? ' (+' + (open.length - 4) + ' more)' : ''));
+  L.push(url, tag + ' ' + p.key);
+  return { title: '🎯 ' + p.name, description: L.join('\n') };
+}
+
+// What to change on today's calendar so the blocks match the plan.
+//   want: [{key, title, description, at}] focus projects with their preferred start; ours: our blocks already there
+//   [{key, start, end, title, description, ev}]; busy: other events [{start, end}]; made: keys that got a block today.
+// Blocks keep where the user moved them; a block the user deleted (in made, not in ours) is never made again;
+// a block that hasn't started is removed once its project leaves the plan. A taken slot moves to the next free
+// 15 minutes before dayEnd, never into the past. Returns {create, update, remove}.
+var SLOT_MS = 15 * 60000;
+function planBlocks(want, ours, busy, made, now, mins, dayEnd) {
+  var out = { create: [], update: [], remove: [] }, len = mins * 60000, taken = busy.slice();
+  var keys = want.map(function (w) { return w.key; });
+  ours.forEach(function (o) {
+    var w = want[keys.indexOf(o.key)];
+    if (!w) { if (+o.start > +now) out.remove.push(o); else taken.push(o); return; }
+    taken.push(o);
+    if (+o.end > +now && (o.title !== w.title || o.description !== w.description)) out.update.push({ ev: o.ev, title: w.title, description: w.description });
+  });
+  var free = function (t) { return !taken.some(function (b) { return +b.start < t + len && +b.end > t; }); };
+  var soon = Math.ceil(+now / SLOT_MS) * SLOT_MS;
+  want.forEach(function (w) {
+    if (made.indexOf(w.key) >= 0 || ours.some(function (o) { return o.key === w.key; })) return;
+    var last = Math.max(+dayEnd, +w.at + len); // a focus time the user set after dayEnd still counts
+    for (var t = Math.max(+w.at, soon); t + len <= last; t += SLOT_MS) if (free(t)) {
+      var b = { key: w.key, title: w.title, description: w.description, start: new Date(t), end: new Date(t + len) };
+      out.create.push(b); taken.push(b); return;
+    }
+  });
+  return out;
+}
+
 // ---------- backend hardening ----------
 var PC_MAX_ITEMS = 500, CLOCK_SKEW_MS = 5 * 60000, KEEP_ACTIVITY_DAYS = 180, ALERT_AFTER_RUNS = 3;
 
@@ -706,9 +745,27 @@ function selfTest() {
   assert(cleanSettings(with_({ githubToken: ' ghp_x ' })).githubToken === 'ghp_x', 'token trimmed');
   assert(cleanSettings(with_({ bodyDoubleUrl: ' https://www.focusmate.com ' })).bodyDoubleUrl === 'https://www.focusmate.com' && c.bodyDoubleUrl === '', 'body-double link');
   assert(rejects({ bodyDoubleUrl: 'javascript:alert(1)' }) && rejects({ bodyDoubleUrl: 'focusmate.com' }), 'body-double link must be http(s)');
+  var H = function (hm) { return new Date('2026-12-04T' + hm + ':00Z'); }, W = function (key, hm) { return { key: key, title: key, description: 'd', at: H(hm) }; };
+  var O = function (key, hm, end) { return { key: key, start: H(hm), end: H(end), title: key, description: 'd', ev: key }; };
+  var pb = planBlocks([W('a', '10:00'), W('b', '14:00')], [], [{ start: H('13:30'), end: H('14:20') }], [], H('07:00'), 45, H('21:00'));
+  assert(pb.create.map(function (b) { return b.key + b.start.toISOString().slice(11, 16); }).join() === 'a10:00,b14:30', 'blocks go to the preferred slot or the next free one');
+  pb = planBlocks([W('a', '10:00')], [], [], [], H('15:07'), 45, H('21:00'));
+  assert(pb.create[0].start.toISOString().slice(11, 16) === '15:15', 'a missed slot moves to the next quarter hour, never the past');
+  pb = planBlocks([W('a', '10:00')], [], [{ start: H('00:00'), end: H('23:59') }], [], H('07:00'), 45, H('21:00'));
+  assert(!pb.create.length, 'no free time, no block');
+  pb = planBlocks([W('a', '10:00'), W('b', '14:00')], [O('a', '11:00', '11:45'), O('c', '16:00', '16:45'), O('d', '08:00', '08:45')], [], ['b'], H('09:00'), 45, H('21:00'));
+  assert(!pb.create.length, 'a moved block stays, a deleted one is not remade');
+  assert(pb.remove.map(function (o) { return o.key; }).join() === 'c', 'future blocks leave with their project; past ones stay');
+  pb = planBlocks([{ key: 'a', title: 'a', description: 'new', at: H('10:00') }], [O('a', '11:00', '11:45')], [], [], H('09:00'), 45, H('21:00'));
+  assert(pb.update.length === 1 && pb.update[0].description === 'new', 'block text follows the steps');
+  pb = planBlocks([W('a', '10:00'), W('b', '10:00')], [], [], [], H('07:00'), 60, H('21:00'));
+  assert(pb.create[1].start.toISOString().slice(11, 16) === '11:00', 'new blocks never overlap each other');
+  var bt = blockText({ key: 'gh:x', name: 'X', steps: [{ text: 's1', done: true }, { text: 's2' }, { text: 's3' }], leftOff: 'l' }, 'U', '#bc');
+  assert(bt.title === '🎯 X' && bt.description === 'Next: s2\nThen: s3\nU\n#bc gh:x', 'block text: ' + bt.description);
+  assert(blockText({ key: 'k', name: 'K', steps: [], leftOff: '' }, 'U', '#bc').description === 'Left off: ?\nU\n#bc k', 'no steps: left off');
   assert(cleanSettings(ok).eveningHour === null && cleanSettings(with_({ eveningHour: '18', weekly: true })).eveningHour === 18 && rejects({ eveningHour: 24 }), 'evening hour, blank = off');
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };
