@@ -124,3 +124,4 @@ Ask Claude about your work: with the Google Sheets connector, try *"Read my Brea
   - `npm test`: logic self-test plus `dev/tests/*.js`, which run the real `Code.gs` on fake Apps Script services (`dev/gas.js`)
   - `npm run dev`: the app at http://localhost:8787 with sample data (`dev/seed.json`). `FRESH=1 npm run dev` serves a not-yet-set-up copy (the setup page).
   - `npm run e2e`: browser tests in `dev/e2e/*.js` (screenshots go to `dev/out/`)
+  - GitHub Actions (`.github/workflows/test.yml`) runs both on every pull request.
