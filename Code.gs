@@ -366,7 +366,7 @@ function goalAct(k, action, id, arg) {
     var o = arg && typeof arg === 'object' ? arg : { name: arg }, s = String(o.name == null ? '' : o.name).trim();
     if (action === 'add') {
       var name = String(o.name || '').trim().slice(0, 60);
-      if (name) appendRows_('Goals', GOAL_COLS, [{ id: Utilities.getUuid().slice(0, 8), name: name, why: String(o.why || '').trim().slice(0, 200),
+      if (name) appendRows_('Goals', GOAL_COLS, [{ id: 'g' + Utilities.getUuid().slice(0, 7) /* never all digits, which the Sheet would turn into a number */, name: name, why: String(o.why || '').trim().slice(0, 200),
         emoji: goalEmoji(o.emoji), created: new Date().toISOString() }]);
       return;
     }
