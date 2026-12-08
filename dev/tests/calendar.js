@@ -19,6 +19,7 @@ assert(/^Next: deploy to Apps Script\n.*\?k=.*\n#breadcrumbs gh:breadcrumbs$/.te
 const n = G.__events.length;
 G.hourly(); G.morning();
 assert.strictEqual(G.__events.length, n, 'running again never double-books');
+assert(G.__events.filter(e => /#breadcrumbs/.test(e.description)).every(e => e.visibility === 'PRIVATE'), 'focus blocks are private: their text holds the personal link');
 
 // the plan changes during the day: block text follows the steps, a skipped project's future block goes
 opts.now = ny('11:00');

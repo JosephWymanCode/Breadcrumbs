@@ -535,7 +535,9 @@ function syncBlocks_() {
     var plan = planBlocks(want, ours, busy, made, now, s.focusMinutes, at('21:00'));
     plan.remove.forEach(function (o) { o.ev.deleteEvent(); made.splice(made.indexOf(o.key), 1); }); // pinned again later = a new block
     plan.update.forEach(function (u) { u.ev.setTitle(u.title); u.ev.setDescription(u.description); });
-    plan.create.forEach(function (b) { cal.createEvent(b.title, b.start, b.end, { description: b.description }); made.push(b.key); });
+    plan.create.forEach(function (b) { // private: the description holds the personal link, and work calendars often show details to coworkers
+      cal.createEvent(b.title, b.start, b.end, { description: b.description }).setVisibility(CalendarApp.Visibility.PRIVATE); made.push(b.key);
+    });
     props.setProperty('BLOCKS_MADE', JSON.stringify({ day: day, keys: made }));
   });
 }

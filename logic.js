@@ -343,7 +343,7 @@ function digestText(v, url) {
   }
   var waiting = (v.goals || []).filter(function (g) { return g.state === 'waiting' && g.projects.some(function (p) { return p.state === 'kept'; }); })[0];
   if (waiting) L.push('', 'A goal that\'s been resting: ' + waiting.emoji + ' ' + waiting.name);
-  if (v.detected.length) L.push('', v.detected.length + ' new project(s) detected. Keep or ignore them in the app.');
+  if (v.detected.length) L.push('', v.detected.length + (v.detected.length === 1 ? ' new project' : ' new projects') + ' spotted. Keep or ignore them in the app.');
   if (url) L.push('', url);
   return {
     subject: 'Today: ' + (v.focus.map(function (p) { return p.name; }).join(', ') || 'pick a focus'),
