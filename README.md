@@ -48,6 +48,7 @@ You don't have to do anything: projects appear as you work. When you want more:
 
 - **Today** shows up to 3 projects, each with where you left off. Tap **▶ Start 5 min** for a calm focus timer (add a body-doubling link like Focusmate in Settings). Not feeling it? **Not today** swaps in something else, **Snooze** hides a project for 3 days to a month, and the **Energy: Low** switch keeps the day light.
 - **Steps:** break a project into tiny steps. The next one shows on its card; tick it when done.
+- **Help me start:** on a project with no next step, tap **✨ Help me start** for 3 or 4 tiny first steps and tap one to add it. The ideas are built in and private. If you want smarter ones, turn on AI under the **gear** with your own Anthropic API key (off by default; see [privacy](docs/privacy.md)).
 - **Capture:** tap **+** (or press `n`) to jot a thought. It waits in your Inbox until you make it a project, add it to one as a step, or clear it.
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
 - **Finish:** **Mark finished ✓** celebrates a project and puts it on your Finished shelf. Each project also keeps its trail of recent activity.

@@ -62,7 +62,7 @@ function settings_() {
     focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
     email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
     activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || '',
-    bodyDoubleUrl: p.BODY_DOUBLE_URL || '',
+    bodyDoubleUrl: p.BODY_DOUBLE_URL || '', aiSteps: p.AI_STEPS === 'on', // AI is opt-in: missing = off
     eveningHour: hourFrom(p.EVENING_TIME, 18), weekly: String(p.WEEKLY || '').trim().toLowerCase() !== 'off' // null hour = evening push off
   };
 }
@@ -72,6 +72,7 @@ function getSettings(k) {
   check_(k);
   var s = settings_();
   s.hasToken = !!prop_('GITHUB_TOKEN');
+  s.hasAiKey = !!prop_('ANTHROPIC_KEY');
   s.ntfyTopic = prop_('NTFY_TOPIC') || '';
   s.execUrl = ScriptApp.getService().getUrl();
   s.status = JSON.parse(prop_('STATUS') || '{}');
@@ -84,15 +85,19 @@ function saveSettings(k, o) {
   for (x in before) merged[x] = before[x];
   for (x in (o || {})) merged[x] = o[x];
   var s = cleanSettings(merged), on = function (b) { return b ? 'on' : 'off'; }, props = PropertiesService.getScriptProperties();
+  if (o && o.clearAiKey) s.aiSteps = false;
+  if (s.aiSteps && !s.anthropicKey && !prop_('ANTHROPIC_KEY')) throw new Error('Add your Anthropic API key to turn on AI ideas.');
   props.setProperties({
     FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
     SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
     ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser,
-    BODY_DOUBLE_URL: s.bodyDoubleUrl,
+    BODY_DOUBLE_URL: s.bodyDoubleUrl, AI_STEPS: on(s.aiSteps),
     EVENING_TIME: s.eveningHour == null ? 'off' : ('0' + s.eveningHour).slice(-2) + ':00', WEEKLY: on(s.weekly)
   });
   if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
   else if (o && o.clearToken) props.deleteProperty('GITHUB_TOKEN');
+  if (s.anthropicKey) props.setProperty('ANTHROPIC_KEY', s.anthropicKey);
+  else if (o && o.clearAiKey) props.deleteProperty('ANTHROPIC_KEY');
   if (s.morningHour !== before.morningHour || s.eveningHour !== before.eveningHour || s.weekly !== before.weekly) installTriggers_();
   return getSettings(k);
 }
@@ -461,6 +466,47 @@ function getTrail(k, key) {
   check_(k);
   var p = findByKey(readRows_('Projects', PROJ_COLS), key);
   return p ? trailFor(p, readRows_('Activity', ACT_COLS), 10) : [];
+}
+
+// "Help me start": 3 to 5 tiny first steps for a project, for the page to offer. Nothing is saved until the user picks one.
+// With AI on (Settings) and a key, Claude suggests them from the name and recent trail; otherwise, or if that fails, built-in ideas.
+function suggestSteps(k, key) {
+  check_(k);
+  var p = findByKey(readRows_('Projects', PROJ_COLS), key);
+  if (!p) return { steps: [], ai: false };
+  if (settings_().aiSteps && prop_('ANTHROPIC_KEY')) {
+    try {
+      var got = aiSteps_(p, trailFor(p, readRows_('Activity', ACT_COLS), 10));
+      if (got) return { steps: got, ai: true };
+    } catch (e) { console.error('aiSteps: ' + e); }
+    return { steps: starterSteps(p), ai: false, note: 'The AI didn\'t answer, so here are some simple ideas.' };
+  }
+  return { steps: starterSteps(p), ai: false };
+}
+
+// shortcut: one request per tap, no caching; fine at a few taps a day.
+function aiSteps_(p, trail) {
+  var open = stepsOf(p).filter(function (s) { return !s.done; }).map(function (s) { return s.text; });
+  var facts = 'Project: ' + p.name + '\nWhere they left off: ' + (p.leftOff || 'unknown') +
+    '\nRecent activity, newest first:\n' + (trail.map(function (a) { return '- ' + a.detail; }).join('\n') || '- none') +
+    (open.length ? '\nSteps already on the list:\n- ' + open.join('\n- ') : '');
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': prop_('ANTHROPIC_KEY'), 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    payload: JSON.stringify({
+      model: 'claude-opus-5-5', max_tokens: 2000, fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: {
+        type: 'object', additionalProperties: false, required: ['steps'],
+        properties: { steps: { type: 'array', items: { type: 'string' } } } } } },
+      system: 'You help someone with ADHD get started on a project. Suggest 3 to 5 next steps they could each do in about 5 minutes. ' +
+        'Each step is one short, concrete action starting with a verb, under 12 words, picking up from where they left off. ' +
+        'No steps that repeat ones already on their list. Warm and plain; never mention deadlines, being behind, or guilt.',
+      messages: [{ role: 'user', content: facts }]
+    })
+  });
+  if (res.getResponseCode() !== 200) throw new Error('Anthropic ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  var body = JSON.parse(res.getContentText()), text = (body.content || []).filter(function (b) { return b.type === 'text'; })[0];
+  return body.stop_reason === 'end_turn' && text ? cleanSuggestions(JSON.parse(text.text)) : null;
 }
 
 // Quick capture: a thought goes to the Inbox sheet in one step.

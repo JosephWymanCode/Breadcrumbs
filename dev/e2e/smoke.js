@@ -8,7 +8,7 @@ run('smoke', async ({ page, shot, state }) => {
   await shot('today');
 
   // tiny next step on the 2nd focus card
-  await page.locator('.focus').nth(1).locator('.next').click();
+  await page.locator('.focus').nth(1).locator('[data-edit=note]').click();
   await page.locator('input.inline').fill('tune string 3');
   await page.locator('input.inline').press('Enter');
   await page.waitForSelector('text=→ tune string 3');

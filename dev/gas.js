@@ -100,6 +100,10 @@ function load(opts) {
   ctx.UrlFetchApp = {
     fetch(url, o) {
       ctx.__fetched.push({ url, o });
+      if (/api\.anthropic\.com/.test(url)) { // ctx.__anthropic: a reply body, a function(request) -> body, or null for a 500
+        const body = typeof ctx.__anthropic === 'function' ? ctx.__anthropic(JSON.parse(o.payload)) : ctx.__anthropic;
+        return { getResponseCode: () => (body == null ? 500 : 200), getContentText: () => JSON.stringify(body == null ? { error: 'down' } : body) };
+      }
       if (/api\.github\.com/.test(url)) {
         const body = typeof ctx.__github === 'function' ? ctx.__github(url) : ctx.__github;
         return { getResponseCode: () => (body == null ? 404 : 200), getContentText: () => JSON.stringify(body == null ? {} : body) };

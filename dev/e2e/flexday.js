@@ -18,7 +18,7 @@ run('flexday', async ({ page, shot, state }) => {
   assert(blog.skipDate && !blog.focusDate, 'skipDate set and pin cleared');
 
   // energy low: lede changes and a project with a known next step moves up
-  await page.locator('.focus', { hasText: 'Taxes 2026' }).locator('.next').click();
+  await page.locator('.focus', { hasText: 'Taxes 2026' }).locator('[data-edit=note]').click();
   await page.locator('input.inline').fill('find one receipt');
   await page.locator('input.inline').press('Enter');
   await page.waitForSelector('text=→ find one receipt');

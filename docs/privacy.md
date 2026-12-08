@@ -18,12 +18,14 @@ Emails and calendar events only count toward projects you already kept, and only
 
 ## Where it's kept
 
-In one Google Sheet called **Breadcrumbs** in your own Google Drive. You can open it, read every row, edit it or delete it like any other Sheet. The script's settings (your secret link key, ntfy topic, GitHub token) are kept in the script's own **Script Properties**, which only you can see.
+In one Google Sheet called **Breadcrumbs** in your own Google Drive. You can open it, read every row, edit it or delete it like any other Sheet. The script's settings (your secret link key, ntfy topic, GitHub token, Anthropic key) are kept in the script's own **Script Properties**, which only you can see.
 
 ## What leaves Google
 
 - **ntfy push (optional, only if you subscribe):** in the morning (and in the evening, if that's on), a short line like *"Focus: Taxes, Website. Going quiet: Guitar"* is sent to [ntfy.sh](https://ntfy.sh). The push text contains project names only. No link to your data is sent: tapping a push opens a page that just says to use your Home Screen icon. ntfy.sh is a free public service, and anyone who knows your topic name can read those pushes, which is why the topic is a long random name. Don't share it.
 - **GitHub (optional):** if you add a GitHub token, the script asks GitHub for your recent activity. That request goes from Google to GitHub and carries your token.
+
+- **AI step ideas (optional, off by default):** only if you turn on **Use AI for "Help me start"** in Settings and add your own Anthropic API key. Then, each time you tap **Help me start**, that one project's name, where you left off, its last 10 activity lines and its open steps are sent to [Anthropic](https://www.anthropic.com/legal/privacy) to suggest steps. Nothing is sent until you tap, and nothing about your other projects. With it off, the ideas come from Breadcrumbs itself and nothing is sent.
 
 Nothing else leaves your Google account. The morning email goes from you to you through Gmail. The folder agent on your computer sends folder and file names only to your own copy of Breadcrumbs.
 
