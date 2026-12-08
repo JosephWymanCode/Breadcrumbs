@@ -123,6 +123,14 @@ function applyActivity(projects, a) {
   return p;
 }
 
+// Activities not already in `logged` (Activity rows). Same time, source, detail and link = the same event read twice.
+function newActs(acts, logged) {
+  var id = function (a) { return [new Date(a.time).toISOString(), a.source, a.detail || '', a.link || ''].join('|'); };
+  var oldest = Math.min.apply(null, acts.map(function (a) { return +new Date(a.time); })), seen = {};
+  logged.forEach(function (r) { if (+new Date(r.time) >= oldest) seen[id(r)] = 1; });
+  return acts.filter(function (a) { var k = id(a); if (seen[k]) return false; seen[k] = 1; return true; });
+}
+
 // Focus-timer minutes from the page: whole minutes capped at 240, or 0 (don't log) for under a minute or junk.
 function sessionMinutes(m) {
   var n = Math.round(Number(m));
@@ -570,6 +578,9 @@ function selfTest() {
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(v2.inbox.length === 0, 'inbox defaults to empty');
 
+  var na = newActs([{ time: ago(1), source: 'gmail', detail: 'email: x', link: 'l' }, { time: ago(1), source: 'gmail', detail: 'email: x', link: 'l' }, { time: ago(0), source: 'drive', detail: 'd' }],
+    [{ time: ago(0), source: 'drive', key: 'k', detail: 'd', link: '' }]);
+  assert(na.length === 1 && na[0].source === 'gmail', 'newActs drops repeats within a batch and rows already logged');
   var pc = cleanPcItems([{ name: 'Robot', file: 'a.py', time: ago(0) }, { name: 'X', time: 'nope' }, { name: 'Y', time: new Date(+now + DAY_MS).toISOString() },
     { name: 'Z', time: new Date(+now + 60000).toISOString() }, { time: ago(0) }, null], now);
   assert(pc.acts.length === 2 && pc.skipped === 4 && pc.acts[0].key === 'pc:robot' && pc.acts[1].name === 'Z', 'pc items: bad/future skipped, small skew ok');
@@ -770,4 +781,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, newActs: newActs, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };

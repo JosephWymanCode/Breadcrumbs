@@ -117,10 +117,14 @@ function load(opts) {
       getTimeZone: () => ctx.__tz,
     }),
   };
-  ctx.GmailApp = { search: () => ctx.__gmail.map(t => ({ getFirstMessageSubject: () => t.subject, getLastMessageDate: () => new Date(t.time), getPermalink: () => 'https://mail/' + t.subject })) };
+  // search/searchFiles honour the date window in the query (Gmail after:/before: seconds, Drive modifiedDate), newest first, like the real ones
+  const between = (t, from, to) => +new Date(t) > from && +new Date(t) <= to;
+  const gmailWin = q => { const a = /after:(\d+)/.exec(q), b = /before:(\d+)/.exec(q); return [a ? +a[1] * 1000 : -Infinity, b ? +b[1] * 1000 : Infinity]; };
+  const driveWin = q => { const a = /modifiedDate > '([^']+)'/.exec(q), b = /modifiedDate <= '([^']+)'/.exec(q); return [a ? +new Date(a[1]) : -Infinity, b ? +new Date(b[1]) : Infinity]; };
+  ctx.GmailApp = { search: (q, start, max) => ctx.__gmail.filter(t => between(t.time, ...gmailWin(q))).sort((x, y) => +new Date(y.time) - +new Date(x.time)).slice(start || 0, (start || 0) + (max || 500)).map(t => ({ getFirstMessageSubject: () => t.subject, getLastMessageDate: () => new Date(t.time), getPermalink: () => 'https://mail/' + t.subject })) };
   ctx.DriveApp = {
     getRootFolder: () => ({ getId: () => 'root' }),
-    searchFiles: () => { let i = 0; const fs_ = ctx.__drive; return { hasNext: () => i < fs_.length, next: () => { const f = fs_[i++];
+    searchFiles: q => { let i = 0; const fs_ = ctx.__drive.filter(f => between(f.time, ...driveWin(q))); return { hasNext: () => i < fs_.length, next: () => { const f = fs_[i++];
       const parent = f.folder ? [{ getId: () => f.folder, getName: () => f.folderName || f.folder }] : [];
       let pi = 0; return { getId: () => f.id, getName: () => f.name, getUrl: () => 'https://drive/' + f.id, getLastUpdated: () => new Date(f.time),
         getParents: () => ({ hasNext: () => pi < parent.length, next: () => parent[pi++] }) }; } }; },

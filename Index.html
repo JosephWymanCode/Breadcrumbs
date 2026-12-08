@@ -940,9 +940,9 @@ function renderSettings() {
     setRow('Active for', 'Days since you last touched it', num('activeDays', 1, 60)) +
     setRow('Quiet after', 'Days before it shows in "Going quiet"', num('dormantDays', 2, 365)) + '</div>' +
     section('GitHub') + '<div class="list">' +
-    setRow('Username', '', '<input class="field" name="githubUser" maxlength="39" autocomplete="off" value="' + esc(s.githubUser) + '">') +
-    '<div class="item set"><span class="grow">Token<small>' + (s.hasToken ? 'Saved. Paste a new one to replace it.' : 'Classic token with repo scope.') + '</small></span><div class="wide">' +
-      '<input class="field" type="password" name="githubToken" maxlength="255" autocomplete="off" placeholder="' + (s.hasToken ? '••••••••' : 'ghp_…') + '" aria-label="GitHub token">' +
+    '<div class="item set"><span class="grow">Username</span><div class="wide"><input class="field" name="githubUser" maxlength="39" autocomplete="off" aria-label="GitHub username" value="' + esc(s.githubUser) + '"></div></div>' +
+    '<div class="item set"><span class="grow">Token<small>' + (s.hasToken ? 'Saved. Paste a new one to replace it.' : 'A read-only fine-grained token: Contents and Events set to Read-only. See the README.') + '</small></span><div class="wide">' +
+      '<input class="field" type="password" name="githubToken" maxlength="255" autocomplete="off" placeholder="' + (s.hasToken ? '••••••••' : 'github_pat_…') + '" aria-label="GitHub token">' +
       (s.hasToken ? '<button class="btn sm" data-set="cleartoken">Remove</button>' : '') + '</div></div></div>' +
     section('Phone push') + '<div class="list">' +
     copyRow('ntfy topic', s.ntfyTopic, s.ntfyTopic ? '<a class="txt" href="https://ntfy.sh/' + encodeURIComponent(s.ntfyTopic) + '" target="_blank" rel="noopener">Subscribe at ntfy.sh/' + esc(s.ntfyTopic) + ' ↗</a>' : '') + '</div>' +
