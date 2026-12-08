@@ -310,6 +310,7 @@ var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come ba
 // add an act() name here to give its toast an Undo button
 var UNDOABLE = ['ignore', 'park', 'merge', 'rename', 'finish', 'snooze', 'skip', 'goal', 'step-del'];
 var Q = ''; // Projects search text
+var QUIET_MAX = 5; // Today lists this many quiet projects, like the morning email; the rest are in Projects
 var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
 var TRAIL = {}; // key -> activity rows, cleared on every render
 
@@ -567,15 +568,17 @@ function render() {
     if (rp && rp.key) h += '<div class="card resume" data-key="' + esc(rp.key) + '"><p>Your timer for <b>' + esc(rp.name) + '</b> ' +
       (PENDING.endsAt && PENDING.endsAt < Date.now() ? 'finished while you were away.' : 'was still running.') + '</p>' +
       '<div class="actions" style="margin-top:0"><button class="btn sm primary" data-timer="resume">Resume</button><button class="txt" data-timer="drop">Let it go</button></div></div>';
-    h += S.focus.length ? S.focus.map(focusCard).join('') : S.cleared ? empty('🌙', 'You\'ve cleared the deck for today.<br>Rest counts too.') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
+    h += S.focus.length ? S.focus.map(focusCard).join('') : S.cleared ? empty('🌙', 'You\'ve cleared the deck for today.<br>Rest counts too.') : !S.projects.length ? empty('🌱', 'Your projects show up here within the hour, as Breadcrumbs notices what you work on.<br>Or add one yourself.') + '<button class="txt" id="addproj">+ Add a project yourself</button>'
+      : empty('🌱', 'Nothing active right now.<br>' + (S.quiet.length ? 'Revive one from Going quiet below' : 'Pin one from Projects') + ', or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
       S.wins.map(function (w) { return '<div class="win"><b>' + esc(w.name) + '</b> · ' + esc(w.details.join(', ')) + '</div>'; }).join('') + '</div>';
-    if (S.quiet.length) h += section('Going quiet', S.quiet.length) + '<div class="list">' + S.quiet.map(function (p) {
+    if (S.quiet.length) h += section('Going quiet', S.quiet.length) + '<div class="list">' + S.quiet.slice(0, QUIET_MAX).map(function (p) {
       return '<div class="item" data-key="' + esc(p.key) + '"><span class="dot s-dormant"></span><span class="name">' + esc(p.name) + '</span>' +
         '<span class="age">' + age(p.days) + '</span><button class="txt" data-a="park">Park</button><button class="btn sm primary" data-a="revive">Revive</button></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' +
+      (S.quiet.length > QUIET_MAX ? '<button class="txt" data-tab="projects">See all ' + S.quiet.length + ' in Projects</button>' : '');
   } else if (TAB === 'projects') {
-    h += '<div class="date">' + S.projects.length + ' projects, found automatically</div><h1 tabindex="-1">Projects</h1>';
+    h += '<div class="date">' + S.projects.length + (S.projects.length === 1 ? ' project' : ' projects') + '</div><h1 tabindex="-1">Projects</h1>';
     if (S.projects.length) h += '<input id="q" class="search" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="' + esc(Q) + '">' +
       '<div id="results">' + projResults() + '</div>';
     else h += empty('🧭', 'No projects yet.<br>Check the New tab.');
@@ -722,7 +725,8 @@ document.addEventListener('click', function (e) {
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
   if (a && a.dataset.a === 'snooze' && !a.dataset.arg) { e.preventDefault(); snoozeChooser(a, c); return; }
-  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg, a.dataset.msg); }
+  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg,
+    a.dataset.a === 'focus' ? (project(c.dataset.key).focusDate === S.today ? 'Unpinned' : 'Pinned for today') : a.dataset.msg); }
 });
 document.addEventListener('toggle', function (e) { if (e.target.matches('details.proj') && e.target.open) loadTrail(e.target); }, true);
 document.addEventListener('change', function (e) {

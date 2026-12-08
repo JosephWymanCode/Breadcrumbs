@@ -108,9 +108,10 @@ function load(opts) {
     },
   };
   const ev = e => ({ getTitle: () => e.title, getDescription: () => e.description || '', getStartTime: () => e.start, getEndTime: () => e.end,
-    isAllDayEvent: () => !!e.allDay, setTitle: t => { e.title = t; }, setDescription: d => { e.description = d; },
+    isAllDayEvent: () => !!e.allDay, setVisibility: v => { e.visibility = v; }, setTitle: t => { e.title = t; }, setDescription: d => { e.description = d; },
     deleteEvent: () => { ctx.__events.splice(ctx.__events.indexOf(e), 1); } });
   ctx.CalendarApp = {
+    Visibility: { PRIVATE: 'PRIVATE', DEFAULT: 'DEFAULT' },
     getDefaultCalendar: () => ({
       getEvents: (s, e) => ctx.__events.filter(x => x.start < e && x.end > s).map(ev),
       createEvent: (title, start, end, o) => { const x = { title, start, end, description: (o || {}).description || '' }; ctx.__events.push(x); return ev(x); },
