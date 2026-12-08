@@ -53,6 +53,10 @@ function cleanSettings(o) {
   var tok = String(o.githubToken || '').trim();
   if (tok.length > 255 || /\s/.test(tok)) bad('That GitHub token looks off.');
   if (tok) s.githubToken = tok;
+  s.aiSteps = !!o.aiSteps;
+  var ak = String(o.anthropicKey || '').trim();
+  if (ak && (!/^sk-ant-\S+$/.test(ak) || ak.length > 300)) bad('That Anthropic key looks off. It starts with sk-ant-');
+  if (ak) s.anthropicKey = ak;
   return s;
 }
 
@@ -228,6 +232,31 @@ function stepAction(p, action, arg, now) {
   }
   saveSteps(p, steps);
   return out;
+}
+
+// ---------- help me start ----------
+// Built-in step ideas: no AI, nothing leaves Google. Tiny, concrete, and they skip steps the project already has.
+function starterSteps(p) {
+  var where = { gh: 'Open the repo', drive: 'Open the folder in Drive', pc: 'Open the project folder' }[String(p.key).split(':')[0]];
+  var left = String(p.leftOff || '').replace(/^(edited|commit:|email:|meeting:|done:|PR:|issue:)\s*/i, '').trim();
+  var ideas = [
+    left ? 'Look at where you left off: ' + left : where || 'Open whatever this project lives in',
+    'Write one sentence: what does "done" look like?',
+    'Do the smallest piece you can finish in 5 minutes',
+    'Write down the one thing that feels stuck',
+    'Tell someone you\'re starting on ' + p.name
+  ];
+  if (left && where) ideas.splice(1, 0, where);
+  var have = stepsOf(p).map(function (s) { return s.text.toLowerCase(); });
+  return ideas.map(stepText).filter(function (t, i, a) { return t && a.indexOf(t) === i && have.indexOf(t.toLowerCase()) < 0; }).slice(0, 4);
+}
+
+// AI step ideas from the model: a clean list of 3 to 5 short steps, or null if the reply isn't usable.
+function cleanSuggestions(o) {
+  var list = o && Array.isArray(o.steps) ? o.steps : null;
+  if (!list) return null;
+  list = list.map(stepText).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).slice(0, 5);
+  return list.length ? list : null;
 }
 
 // Snoozed until a later day; on the snoozeUntil day itself it is back.
@@ -691,6 +720,10 @@ function selfTest() {
   var T = [{ key: 'gh:f', detail: '1' }, { key: 'x', detail: 'no' }, { key: 'pc:f', detail: '2' }, { key: 'gh:f', detail: '3' }];
   assert(trailFor(F[0], T, 2).map(function (a) { return a.detail; }).join() === '3,2', 'trail newest first, aliases count, capped');
 
+  var ss = starterSteps({ key: 'gh:x', name: 'X', leftOff: 'commit: add login', steps: JSON.stringify([{ id: '1', text: 'Open the repo', done: true }]) });
+  assert(ss[0] === 'Look at where you left off: add login' && ss.indexOf('Open the repo') < 0 && ss.length === 4, 'starter steps: ' + ss);
+  assert(starterSteps({ key: 'me:y', name: 'Y' })[0] === 'Open whatever this project lives in', 'starter steps, no trail');
+  assert(cleanSuggestions({ steps: [' a ', 'a', '', 'b'] }).join() === 'a,b' && cleanSuggestions({}) === null && cleanSuggestions({ steps: [''] }) === null, 'clean AI suggestions');
   // micro-steps
   var S = { nextStep: 'open the file' };
   assert(stepsOf(S).length === 1 && stepsOf(S)[0].text === 'open the file', 'old nextStep migrates to first step');
