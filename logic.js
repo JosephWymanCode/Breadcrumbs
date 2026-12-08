@@ -255,7 +255,8 @@ function decorate(p, now, today) {
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
   o.snoozed = isSnoozed(p, today);
-  o.days = daysSince(p.lastTouched, now);
+  var d = daysSince(p.lastTouched, now);
+  o.days = isFinite(d) ? d : null; // never touched; Infinity can't cross google.script.run
   o.steps = stepsOf(p);
   o.nextStep = nextOf(o.steps) ? nextOf(o.steps).text : '';
   return o;
@@ -271,7 +272,7 @@ function goalsView(goals, projects, now) {
     for (var k in g) o[k] = g[k];
     o.projects = ps.map(function (p) { return decorate(p, now); });
     o.lastMoved = ps.length ? ps[0].lastTouched : '';
-    o.days = d;
+    o.days = isFinite(d) ? d : null; // google.script.run returns null for a whole response holding Infinity
     o.finished = mine.filter(function (p) { return p.state === 'done'; }).length; // finished projects are wins, never "waiting"
     o.state = d <= GOAL_MOVING_DAYS ? 'moving' : d <= GOAL_RESTING_DAYS ? 'resting' : !ps.length && o.finished ? 'finished' : 'waiting';
     return o;
@@ -337,7 +338,7 @@ function digestText(v, url) {
   if (v.quiet.length) {
     L.push('', 'GOING QUIET (revive or park, no guilt either way)');
     v.quiet.slice(0, 5).forEach(function (p) {
-      L.push('  • ' + p.name + ': ' + p.days + ' days' + (p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
+      L.push('  • ' + p.name + ': ' + (p.days == null ? 'no activity yet' : p.days + ' days') + (p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
     });
   }
   var waiting = (v.goals || []).filter(function (g) { return g.state === 'waiting' && g.projects.some(function (p) { return p.state === 'kept'; }); })[0];
@@ -720,6 +721,7 @@ function selfTest() {
   GP[1].lastTouched = ago(31);
   assert(goalsView(G, GP, now)[0].state === 'waiting', 'waiting > 30d');
   assert(buildView(GP, [], now, '2026-12-04').goals.length === 0, 'goals optional in buildView');
+  assert(goalsView([{ id: 'g9', name: 'new' }], [], now)[0].days === null, 'a goal with no projects has days null, not Infinity (google.script.run cannot send it)');
   var dg = buildView(GP, [], now, '2026-12-04', null, G);
   assert(digestText(dg).text.indexOf('A goal that\'s been resting: 🎸 Make music') >= 0, 'digest names a waiting goal with kept projects');
   assert(digestText(dg).text.indexOf('Someday') < 0, 'goal with no projects is not mentioned');

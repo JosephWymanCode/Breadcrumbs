@@ -31,6 +31,8 @@ window.google = { script: { get run() {
 } } };
 </script>`;
 
+// Like google.script.run, refuse values it can't carry (it silently hands the page null), so tests catch them.
+const strict_ = (k, v) => { if (typeof v === 'number' && !isFinite(v)) throw new Error('cannot return ' + v + ' (at ' + k + ')'); return v; };
 function send(res, code, type, body) { res.writeHead(code, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(body); }
 
 http.createServer((req, res) => {
@@ -44,7 +46,8 @@ http.createServer((req, res) => {
         if (typeof G[fn] !== 'function' || fn.endsWith('_')) return send(res, 404, 'application/json', JSON.stringify({ error: 'no such function ' + fn }));
         let value;
         try { value = G[fn].apply(null, JSON.parse(body || '[]')); } catch (e) { return send(res, 200, 'application/json', JSON.stringify({ error: e.message })); }
-        return send(res, 200, 'application/json', JSON.stringify({ value: value === undefined ? null : value }));
+        try { return send(res, 200, 'application/json', JSON.stringify({ value: value === undefined ? null : value }, strict_)); }
+        catch (e) { console.error(fn + ': ' + e.message); return send(res, 200, 'application/json', '{"value":null}'); }
       }
       if (url.pathname === '/dev/reset') { reset(); return send(res, 200, 'text/plain', 'ok'); }
       if (url.pathname === '/dev/state') {

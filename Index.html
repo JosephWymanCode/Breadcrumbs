@@ -328,15 +328,19 @@ function toast(msg, undo) {
 
 function call(fn, args, done, failed, undo) {
   $('#app').classList.add('busy');
+  var fail = function (e) {
+    ADDING = null;
+    if (S) { render(); toast('Couldn\'t save: ' + e.message); if (failed) failed(); return; }
+    $('#app').classList.remove('busy');
+    $('#app').innerHTML = '<div class="card blank" role="alert"><span class="big" aria-hidden="true">🔌</span>Couldn\'t reach your Sheet. Check your connection.' +
+      '<div class="actions" style="justify-content:center"><button class="btn primary" data-retry>Try again</button></div></div>';
+  };
   var r = google.script.run
-    .withSuccessHandler(function (s) { S = s; render(); if (done) toast(done, undo); })
-    .withFailureHandler(function (e) {
-      ADDING = null;
-      if (S) { render(); toast('Couldn\'t save: ' + e.message); if (failed) failed(); return; }
-      $('#app').classList.remove('busy');
-      $('#app').innerHTML = '<div class="card blank" role="alert"><span class="big" aria-hidden="true">🔌</span>Couldn\'t reach your Sheet. Check your connection.' +
-        '<div class="actions" style="justify-content:center"><button class="btn primary" data-retry>Try again</button></div></div>';
-    });
+    .withSuccessHandler(function (s) {
+      if (!s) return fail({ message: 'no answer from the server' }); // a reply it can't send arrives as null: never hang on the spinner
+      S = s; render(); if (done) toast(done, undo);
+    })
+    .withFailureHandler(fail);
   r[fn].apply(r, [K].concat(args || []));
 }
 // A project row as the sheet stores it: the view parses steps into an array, so turn it back into JSON.
