@@ -283,19 +283,49 @@ function dueLabel(due, today) {
     : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCDate());
 }
 
-// At most 3: today's hand-picked first, then ones with a hard date in the next week (soonest first),
-// then active by recency, then the cooling one closest to going dormant.
-// Skipped-today and snoozed projects are left out. opts.energy 'low' puts ones with an open next step first.
+// At most 3. Today's pins come first; the rest are ranked by focusScore. Skipped-today and snoozed projects are left out.
+// opts: energy ('low' favours a ready next step), hour (local, 0-23; late in the day also favours one), goals (for the why).
 function pickFocus(projects, now, today, opts) {
+  opts = opts || {};
   var kept = projects.filter(function (p) { return p.state === 'kept' && p.skipDate !== today && !isSnoozed(p, today); });
   var picked = kept.filter(function (p) { return p.focusDate === today; }).sort(byRecent);
-  var active = kept.filter(function (p) { return statusFor(p, now) === 'active'; }).sort(byRecent);
-  var cooling = kept.filter(function (p) { return statusFor(p, now) === 'cooling'; }).sort(byRecent).reverse();
-  var due = kept.filter(function (p) { return dueSoon(p, today); }).sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0; });
-  var rest = active.concat(cooling), out = [];
-  if ((opts || {}).energy === 'low') rest = rest.filter(function (p) { return p.nextStep; }).concat(rest.filter(function (p) { return !p.nextStep; }));
-  picked.concat(due, rest).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
-  return out;
+  var rest = kept.filter(function (p) { return picked.indexOf(p) < 0 && focusScore(p, now, today, opts) != null; });
+  var score = {};
+  rest.forEach(function (p) { score[p.key] = focusScore(p, now, today, opts); });
+  rest.sort(function (a, b) { return score[b.key] - score[a.key] || byRecent(a, b); });
+  return picked.concat(rest).slice(0, FOCUS_MAX);
+}
+
+// How strongly a project asks for today, or null if it isn't a candidate (dormant with no date: that's Going quiet's job).
+// Tiers keep the old order (hard date this week > active > cooling); goals, energy and the hour reorder within them.
+var LATE_HOUR = 16;
+function focusScore(p, now, today, opts) {
+  var st = statusFor(p, now), d = daysSince(p.lastTouched, now), s;
+  if (dueSoon(p, today)) s = 100 - Math.max(0, daysBetween(today, p.dueDate)) * 5;
+  else if (st === 'active') s = 60 - d * 5;
+  else if (st === 'cooling') s = 20 + 15 * d / DORMANT_DAYS; // the closer to going quiet, the sooner it gets a turn
+  else return null;
+  var ready = !!(p.nextStep || nextOf(stepsOf(p)));
+  if (opts.energy === 'low') s += ready ? 25 : -10;
+  else if (opts.hour >= LATE_HOUR && ready) s += 8; // late in the day, something easy to pick up
+  if (p.goal && goalOf(p, opts.goals)) s += 6;
+  return s;
+}
+
+function daysBetween(a, b) { return Math.round((+new Date(b + 'T12:00:00Z') - +new Date(a + 'T12:00:00Z')) / DAY_MS); }
+function goalOf(p, goals) { return (goals || []).filter(function (g) { return g.id === p.goal; })[0] || null; }
+
+// One short, kind line on why a project is in today's focus, or '' when the card already shows why (recent work).
+function focusWhy(p, now, today, opts) {
+  opts = opts || {};
+  var d = daysSince(p.lastTouched, now), g = goalOf(p, opts.goals), ready = p.nextStep || nextOf(stepsOf(p));
+  if (p.focusDate === today) return 'You picked this for today';
+  if (dueSoon(p, today)) return p.dueDate < today ? 'Its date has passed. Still needed? Change or clear it' : 'Needs to happen ' + dueLabel(p.dueDate, today);
+  if (opts.energy === 'low' && ready) return 'Low energy: it has a small step ready';
+  if (opts.hour >= LATE_HOUR && ready) return 'Easy to pick up: the next step is ready';
+  if (statusFor(p, now) === 'cooling') return (g ? 'Part of ' + g.emoji + ' ' + g.name + '. ' : '') + 'Hasn\'t had a turn in ' + d + ' days';
+  if (g) return 'Moves ' + g.emoji + ' ' + g.name + ' forward';
+  return ''; // plain recency: the card's "today" / "2d" already says it
 }
 
 // Last n activity rows (newest first) for a project, counting merged aliases. Scans from the end and stops early.
@@ -343,7 +373,7 @@ function goalEmoji(s) {
 
 function buildView(projects, activity, now, today, inbox, goals, opts) {
   var energy = (opts || {}).energy === 'low' ? 'low' : 'normal';
-  var focus = pickFocus(projects, now, today, { energy: energy });
+  var fo = { energy: energy, hour: (opts || {}).hour, goals: goals }, focus = pickFocus(projects, now, today, fo);
   var live = projects.filter(function (p) { return p.state !== 'ignored'; });
   var winsByKey = {}, focused = {};
   activity.forEach(function (a) {
@@ -364,7 +394,7 @@ function buildView(projects, activity, now, today, inbox, goals, opts) {
   return {
     today: today,
     energy: energy,
-    focus: focus.map(d),
+    focus: focus.map(function (p) { var o = d(p); o.why = focusWhy(p, now, today, fo); return o; }),
     // everything that could be in focus was set aside today (not today / snooze): Today says so kindly
     cleared: !focus.length && projects.some(function (p) { return p.state === 'kept' && (p.skipDate === today || isSnoozed(p, today)); }),
     projects: live.filter(function (p) { return p.state !== 'detected' && p.state !== 'done'; }).sort(byRecent).map(d),
@@ -730,6 +760,16 @@ function selfTest() {
   assert(dueLabel('2026-12-08', DD) === 'by Tue' && dueLabel('2026-12-04', DD) === 'by today' && dueLabel('2026-12-05', DD) === 'by tomorrow' &&
     dueLabel('2026-12-30', DD) === 'by Dec 30' && dueLabel('2026-12-01', DD) === 'date passed' && dueLabel('', DD) === '', 'due labels');
   assert(digestText(buildView([D[4]], [], now, DD)).text.indexOf('far (by Dec 30)') < 0, 'far date not in focus');
+  var Z = [{ key: 'x', name: 'x', state: 'kept', lastTouched: ago(0) }, { key: 'y', name: 'y', state: 'kept', lastTouched: ago(1), goal: 'g1', nextStep: 'tune' },
+    { key: 'z', name: 'z', state: 'kept', lastTouched: ago(5) }, { key: 'w', name: 'w', state: 'kept', lastTouched: ago(12), goal: 'g1' }];
+  var ZG = [{ id: 'g1', name: 'Make music', emoji: '🎸' }], zn = function (o) { return pickFocus(Z, now, DD, o).map(function (p) { return p.name; }).join(); };
+  assert(zn({}) === 'x,y,w', 'plain: active by recency, then the cooling one nearest quiet; got ' + zn({}));
+  assert(zn({ hour: 20 }) === 'y,x,w', 'late in the day a ready step rises within its tier; got ' + zn({ hour: 20 }));
+  var zv = buildView(Z, [], now, DD, null, ZG, { hour: 9 });
+  assert(zv.focus.map(function (p) { return p.why; }).join('|') === 'Moves 🎸 Make music forward||Part of 🎸 Make music. Hasn\'t had a turn in 12 days', 'why lines: ' + zv.focus.map(function (p) { return p.why; }).join('|'));
+  D[3].skipDate = '';
+  assert(buildView(D, [], now, DD).focus[0].why === 'Needs to happen by Tue', 'why: date');
+  assert(!/overdue|behind|failed|should/i.test(zv.focus.map(function (p) { return p.why; }).join()), 'why lines stay kind');
   // finishing: done leaves focus/quiet/projects, shows in finished (newest first), Gmail/Calendar never touch it
   var F = [{ key: 'gh:f', name: 'fin', aliases: 'pc:f', state: 'done', doneDate: '2026-12-02', lastTouched: ago(1), focusDate: '2026-12-04' },
            { key: 'gh:g', name: 'old', aliases: '', state: 'done', doneDate: '2026-11-01', lastTouched: ago(40) },

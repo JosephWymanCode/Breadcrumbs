@@ -127,6 +127,7 @@
   select.merge, select.goalpick { width:100%; margin-top:10px; min-height:40px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
   .duerow { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; color:var(--mute); font-size:14px; }
   .meta .due { color:var(--amber-ink); font-weight:560; }
+  .whyf { margin:2px 0 0; color:var(--mute); font-size:13px; }
 
   /* goals */
   .gemoji { flex:none; width:40px; height:40px; padding:0; border:0; border-radius:12px; background:var(--amber-soft); font-size:22px; display:grid; place-items:center; cursor:pointer; }
@@ -439,7 +440,7 @@ function empty(icon, text) { return '<div class="blank"><span class="big" aria-h
 function focusCard(p, i) {
   var pinned = p.focusDate === S.today;
   return '<article class="card focus" data-key="' + esc(p.key) + '"><div class="top"><span class="num">' + (i + 1) + '</span>' +
-    '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + '</div>' +
+    '<div class="grow"><h3 class="name">' + title(p) + '</h3>' + meta(p) + (p.why ? '<p class="whyf">' + esc(p.why) + '</p>' : '') + '</div>' +
     menu([['focus', pinned ? 'Unpin from today' : 'Pin for today'], ['skip', 'Not today'], ['snooze', 'Snooze until…'], ['park', 'Park it'], ['rename', 'Rename'], ['finish', 'Mark finished ✓']]) + '</div>' +
     left(p) + next(p) + '<div class="row go"><button class="btn sm start" data-timer="start">▶&#xFE0E; Start 5 min</button><button class="txt" data-a="skip">Not today</button></div></article>';
 }

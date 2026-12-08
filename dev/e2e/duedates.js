@@ -16,6 +16,7 @@ run('duedates', async ({ page, shot, state }) => {
   await card.waitFor();
   assert(/by \w{3}/.test(await card.locator('.meta').innerText()), 'focus card shows the date gently');
   assert(!/overdue/i.test(await page.locator('#app').innerText()));
+  assert.strictEqual(await card.locator('.whyf').innerText(), await card.locator('.meta .due').innerText().then(t => 'Needs to happen ' + t), 'says why it is here');
   assert.strictEqual(await page.locator('.list .item[data-key="gh:blog"]').count(), 0, 'not also in Going quiet');
   await shot('today');
   // clear it
