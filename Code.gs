@@ -1,5 +1,5 @@
 // Breadcrumbs: Apps Script backend. Deploy as a web app and open it to set up (or run setup() once from the editor). See README.
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS (set by the script); the rest are edited in the app's Settings (see settings_),
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS, BLOCKS_MADE (set by the script); the rest are edited in the app's Settings (see settings_),
 //   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
@@ -223,6 +223,7 @@ function hourly() {
   if (prop_('PRUNED') !== today_() && Date.now() - start < HOURLY_BUDGET_MS) {
     try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
   }
+  try { syncBlocks_(); } catch (e) { console.error('blocks: ' + e); } // same: a calendar hiccup never stops the digest
 }
 
 function gh_(path) {
@@ -277,8 +278,8 @@ function gmail_(since) {
 }
 
 function calendar_(since, now) {
-  return CalendarApp.getDefaultCalendar().getEvents(since, now).filter(function (ev) {
-    return ev.getDescription().indexOf(TAG) < 0;
+  return CalendarApp.getDefaultCalendar().getEvents(since, now).filter(function (ev) { // only events that ended this window: once each
+    return +ev.getEndTime() > +since && +ev.getEndTime() <= +now && ev.getDescription().indexOf(TAG) < 0;
   }).map(function (ev) {
     return { time: ev.getEndTime().toISOString(), source: 'calendar', text: ev.getTitle() + ' ' + ev.getDescription(), detail: 'meeting: ' + ev.getTitle(), link: '' };
   });
@@ -509,19 +510,33 @@ function morning() {
   if (s.email && (!quiet || low_('QUIET_EMAIL') !== 'yes')) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), d.subject, d.text);
   if (quiet) return; // quiet day: no push, no calendar blocks
 
-  if (s.push) push_(d.push, 'dart');
+  if (s.push) push_(d.push, 'dart'); // calendar blocks: hourly() above ran syncBlocks_
+}
 
-  if (!s.blocks) return;
-  var cal = CalendarApp.getDefaultCalendar(), day = today_();
-  s.focusTimes.forEach(function (hm, i) {
-    var p = v.focus[i];
-    if (!p) return;
-    var start = new Date(day + 'T' + hm + ':00' + Utilities.formatDate(new Date(), tz_(), 'XXX'));
-    var end = new Date(+start + s.focusMinutes * 60000);
-    if (cal.getEvents(start, end).length) return; // never double-book
-    cal.createEvent('🎯 ' + p.name, start, end, {
-      description: (p.nextStep ? 'Next: ' + p.nextStep : 'Left off: ' + (p.leftOff || '?')) + '\n' + appUrl_() + '\n' + TAG
+// ---------- calendar sync ----------
+// Keeps today's focus blocks in step with the plan, every hour from the morning hour on (see planBlocks).
+// Our blocks end with "#breadcrumbs <key>"; BLOCKS_MADE = {day, keys} remembers which projects got one today.
+function syncBlocks_() {
+  var s = settings_(), day = today_(), tz = tz_(), now = new Date(), props = PropertiesService.getScriptProperties();
+  if (!s.blocks || isQuietDay(prop_('QUIET_DAYS'), day) || +Utilities.formatDate(now, tz, 'HH') < s.morningHour) return;
+  var off = Utilities.formatDate(now, tz, 'XXX'), at = function (hm) { return new Date(day + 'T' + hm + ':00' + off); };
+  var v = getState(prop_('SECRET')), url = appUrl_(), cal = CalendarApp.getDefaultCalendar(), tagged = new RegExp(TAG + ' (\\S+)\\s*$');
+  var want = v.focus.slice(0, s.focusTimes.length).map(function (p, i) {
+    var b = blockText(p, url, TAG); b.key = p.key; b.at = at(s.focusTimes[i]); return b;
+  });
+  withLock_(function () { // morning and hourly can run at once: never make a block twice
+    var ours = [], busy = [], m = JSON.parse(prop_('BLOCKS_MADE') || '{}'), made = m.day === day ? m.keys : [];
+    cal.getEvents(at('00:00'), new Date(+at('00:00') + DAY_MS)).forEach(function (ev) {
+      if (ev.isAllDayEvent()) return; // birthdays and holidays don't fill the day
+      var k = tagged.exec(ev.getDescription()); // an older untagged block is just busy time
+      (k ? ours : busy).push({ key: k && k[1], start: ev.getStartTime(), end: ev.getEndTime(), title: ev.getTitle(), description: ev.getDescription(), ev: ev });
     });
+    ours.forEach(function (o) { if (made.indexOf(o.key) < 0) made.push(o.key); });
+    var plan = planBlocks(want, ours, busy, made, now, s.focusMinutes, at('21:00'));
+    plan.remove.forEach(function (o) { o.ev.deleteEvent(); made.splice(made.indexOf(o.key), 1); }); // pinned again later = a new block
+    plan.update.forEach(function (u) { u.ev.setTitle(u.title); u.ev.setDescription(u.description); });
+    plan.create.forEach(function (b) { cal.createEvent(b.title, b.start, b.end, { description: b.description }); made.push(b.key); });
+    props.setProperty('BLOCKS_MADE', JSON.stringify({ day: day, keys: made }));
   });
 }
 

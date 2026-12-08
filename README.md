@@ -52,7 +52,7 @@ You don't have to do anything: projects appear as you work. When you want more:
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
 - **Finish:** **Mark finished ✓** celebrates a project and puts it on your Finished shelf. Each project also keeps its trail of recent activity.
 - **Undo:** most actions show an **Undo** button for a few seconds. On a keyboard, `/` finds a project and `?` lists shortcuts.
-- **Rhythms:** a 7am email and push with today's focus, 45-minute focus blocks on your calendar, an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.
+- **Rhythms:** a 7am email and push with today's focus, 45-minute focus blocks on your calendar that **keep up with your plan** all day (they list your next steps, move to a free slot, and disappear when you set a project aside), an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.
 - **Settings:** tap the **gear** to change focus times, block length, the morning and evening hours, which nudges you get, GitHub, and to see when each source last worked. It also has your ntfy topic and what the computer agent needs.
 
 ## Troubleshooting
@@ -73,7 +73,7 @@ Breadcrumbs looks for new work once an hour, and only at things you've touched i
 Pushes come in the morning (7am by default) and, if it's on, in the evening; you can change both under the **gear**. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
 
 **Calendar focus blocks are missing**
-They're made each morning, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. A block is skipped if you already have something in that slot. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
+They're made each morning, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. If you already have something then, the block moves to the next free time before 9pm (all-day events don't count). After that, Breadcrumbs checks once an hour: pin a project and it gets a block, set one aside or finish it and its upcoming block goes, and a block's text follows your steps. A block you move stays where you put it, and one you delete isn't made again that day. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
 
 **Times or "today" are off by some hours**
 Breadcrumbs uses your Google Calendar's time zone, read during setup. Fix it in Google Calendar (**Settings → Time zone**), then in the script editor choose `setup` in the function menu and click **Run** once to pick it up. Also set **Project Settings → Time zone** to match.
