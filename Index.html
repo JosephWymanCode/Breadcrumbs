@@ -125,6 +125,8 @@
   .thought { display:block; padding:12px 14px 12px 16px; } .thought p { margin:0; overflow-wrap:anywhere; } .thought .actions { margin-top:8px; }
   select.attach { flex:1; min-width:0; max-width:100%; min-height:36px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
   select.merge, select.goalpick { width:100%; margin-top:10px; min-height:40px; padding:0 10px; border:1px dashed var(--line); border-radius:12px; background:transparent; color:var(--mute); font-size:14px; }
+  .duerow { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; color:var(--mute); font-size:14px; }
+  .meta .due { color:var(--amber-ink); font-weight:560; }
 
   /* goals */
   .gemoji { flex:none; width:40px; height:40px; padding:0; border:0; border-radius:12px; background:var(--amber-soft); font-size:22px; display:grid; place-items:center; cursor:pointer; }
@@ -310,7 +312,7 @@ var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come ba
   finish: 'Finished! That\'s a real one.', reopen: 'Reopened. Welcome back.', settle: 'Still done. Nice.',
   skip: 'No problem. Swapped in something else.', snooze: 'Snoozed. It\'ll come back on its own.', unsnooze: 'Back on your list.' };
 // add an act() name here to give its toast an Undo button
-var UNDOABLE = ['ignore', 'park', 'merge', 'rename', 'finish', 'snooze', 'skip', 'goal', 'step-del'];
+var UNDOABLE = ['due', 'ignore', 'park', 'merge', 'rename', 'finish', 'snooze', 'skip', 'goal', 'step-del'];
 var Q = ''; // Projects search text
 var QUIET_MAX = 5; // Today lists this many quiet projects, like the morning email; the rest are in Projects
 var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
@@ -376,7 +378,7 @@ function src(key) { return { gh: 'GitHub', drive: 'Drive', pc: 'PC', me: 'You ad
 function title(p) { return p.link ? '<a href="' + esc(p.link) + '" target="_blank" rel="noopener">' + esc(p.name) + '</a>' : esc(p.name); }
 function meta(p) {
   return '<div class="meta"><span class="dot s-' + esc(p.status) + '"></span>' + esc(p.status === 'parked' ? 'parked' : age(p.days)) +
-    (src(p.key) ? ' · ' + src(p.key) : '') + '</div>';
+    (src(p.key) ? ' · ' + src(p.key) : '') + (p.due ? ' · <span class="due">' + esc(p.due) + '</span>' : '') + '</div>';
 }
 function left(p) { return p.leftOff ? '<p class="left">↳ ' + esc(p.leftOff) + '</p>' : ''; }
 function tick(s) {
@@ -463,7 +465,8 @@ function projRow(p) {
       : '<button class="btn sm" data-a="focus">' + (p.focusDate === S.today ? 'Unpin' : 'Pin for today') + '</button><button class="txt" data-a="park">Park</button>') +
     (p.snoozed ? '<button class="txt" data-a="unsnooze">Unsnooze</button>' : p.status !== 'parked' ? '<button class="txt" data-a="snooze">Snooze…</button>' : '') +
     (p.link ? '<a class="txt" href="' + esc(p.link) + '" target="_blank" rel="noopener" style="line-height:36px">Open ↗</a>' : '') +
-    '<button class="txt" data-edit="rename">Rename</button><button class="txt" data-a="finish">Mark finished ✓</button></div>' + (S.goals.length ? '<select class="goalpick" aria-label="Goal"><option value="">Goal: none</option>' +
+    '<button class="txt" data-edit="rename">Rename</button><button class="txt" data-a="finish">Mark finished ✓</button></div>' +
+    '<label class="duerow">Needs to happen by <input type="date" class="duepick field" value="' + esc(p.dueDate || '') + '"></label>' + (S.goals.length ? '<select class="goalpick" aria-label="Goal"><option value="">Goal: none</option>' +
       S.goals.map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === p.goal ? ' selected' : '') + '>Goal: ' + esc(g.emoji + ' ' + g.name) + '</option>'; }).join('') + '</select>' : '') +
     '<ol class="trail" aria-label="Recent activity"></ol></div></details>';
 }
@@ -752,6 +755,7 @@ document.addEventListener('toggle', function (e) { if (e.target.matches('details
 document.addEventListener('change', function (e) {
   if (e.target.classList.contains('attach') && e.target.value) inboxAct(e.target.closest('[data-id]').dataset.id, 'attach', e.target.value);
   if (e.target.classList.contains('merge') && e.target.value) act('merge', e.target.closest('[data-key]').dataset.key, e.target.value);
+  if (e.target.classList.contains('duepick')) act('due', e.target.closest('[data-key]').dataset.key, e.target.value, e.target.value ? 'Got it. It\'ll come up as the day gets close.' : 'Date cleared');
   if (e.target.classList.contains('goalpick')) act('goal', e.target.closest('[data-key]').dataset.key, e.target.value, e.target.value ? 'Linked to goal' : 'Unlinked');
 });
 

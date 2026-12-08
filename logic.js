@@ -3,6 +3,7 @@
 //   steps: JSON [{id, text, done, doneAt}]; nextStep mirrors the first open step (digest/calendar read it)
 //   state: 'detected' (auto-found, waiting for keep/ignore) | 'kept' | 'parked' | 'ignored' | 'done' (finished on doneDate)
 //   stirred: 'yes' when a done project gets new keyed activity, so we ask "back on it?" instead of silently reopening
+//   dueDate = optional "needs to happen by" day (yyyy-mm-dd): raises it in focus as the day nears; never called overdue
 //   skipDate = "not today" (yyyy-mm-dd); snoozeUntil = hidden from focus and Going quiet before that day (yyyy-mm-dd); snoozedAt = when
 // An activity: {time, source, key?, name?, text?, detail, link}
 //   key set   -> may create a project (GitHub repo, Drive folder, PC folder)
@@ -267,16 +268,33 @@ function addDays(day, n) { return new Date(+new Date(day + 'T12:00:00Z') + n * D
 
 function byRecent(a, b) { return +new Date(b.lastTouched || 0) - +new Date(a.lastTouched || 0); }
 
-// At most 3: today's hand-picked first, then active by recency, then the cooling one closest to going dormant.
+// A hard date counts from this many days out.
+var DUE_SOON_DAYS = 7;
+function dueSoon(p, today) { return !!p.dueDate && p.dueDate <= addDays(today, DUE_SOON_DAYS); }
+
+// "by Fri", "by today", "by Dec 20"; once the day has passed, just "date passed" (no guilt words).
+function dueLabel(due, today) {
+  if (!due) return '';
+  if (due < today) return 'date passed';
+  if (due === today) return 'by today';
+  if (due === addDays(today, 1)) return 'by tomorrow';
+  var d = new Date(due + 'T12:00:00Z');
+  return 'by ' + (due <= addDays(today, 6) ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]
+    : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCDate());
+}
+
+// At most 3: today's hand-picked first, then ones with a hard date in the next week (soonest first),
+// then active by recency, then the cooling one closest to going dormant.
 // Skipped-today and snoozed projects are left out. opts.energy 'low' puts ones with an open next step first.
 function pickFocus(projects, now, today, opts) {
   var kept = projects.filter(function (p) { return p.state === 'kept' && p.skipDate !== today && !isSnoozed(p, today); });
   var picked = kept.filter(function (p) { return p.focusDate === today; }).sort(byRecent);
   var active = kept.filter(function (p) { return statusFor(p, now) === 'active'; }).sort(byRecent);
   var cooling = kept.filter(function (p) { return statusFor(p, now) === 'cooling'; }).sort(byRecent).reverse();
+  var due = kept.filter(function (p) { return dueSoon(p, today); }).sort(function (a, b) { return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0; });
   var rest = active.concat(cooling), out = [];
   if ((opts || {}).energy === 'low') rest = rest.filter(function (p) { return p.nextStep; }).concat(rest.filter(function (p) { return !p.nextStep; }));
-  picked.concat(rest).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
+  picked.concat(due, rest).forEach(function (p) { if (out.indexOf(p) < 0 && out.length < FOCUS_MAX) out.push(p); });
   return out;
 }
 
@@ -292,6 +310,7 @@ function decorate(p, now, today) {
   for (var k in p) o[k] = p[k];
   o.status = statusFor(p, now);
   o.snoozed = isSnoozed(p, today);
+  o.due = dueLabel(p.dueDate, today);
   var d = daysSince(p.lastTouched, now);
   o.days = isFinite(d) ? d : null; // never touched; Infinity can't cross google.script.run
   o.steps = stepsOf(p);
@@ -350,7 +369,7 @@ function buildView(projects, activity, now, today, inbox, goals, opts) {
     cleared: !focus.length && projects.some(function (p) { return p.state === 'kept' && (p.skipDate === today || isSnoozed(p, today)); }),
     projects: live.filter(function (p) { return p.state !== 'detected' && p.state !== 'done'; }).sort(byRecent).map(d),
     detected: live.filter(function (p) { return p.state === 'detected'; }).sort(byRecent).map(d),
-    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && p.focusDate !== today && !isSnoozed(p, today); }).sort(byRecent).map(d), // revived today = not quiet
+    quiet: live.filter(function (p) { return statusFor(p, now) === 'dormant' && focus.indexOf(p) < 0 && !isSnoozed(p, today); }).sort(byRecent).map(d), // revived today = not quiet
     wins: Object.keys(winsByKey).map(function (k) { return winsByKey[k]; }),
     finished: done.slice().sort(function (a, b) { return String(b.doneDate || '').localeCompare(String(a.doneDate || '')); }).map(d),
     stirred: done.filter(function (p) { return p.stirred === 'yes'; }).map(d),
@@ -364,7 +383,7 @@ function digestText(v, url) {
   L.push('TODAY\'S FOCUS (pick one and start small)');
   if (!v.focus.length) L.push('  Nothing active. Pick one from "Going quiet" below.');
   v.focus.forEach(function (p) {
-    L.push('  • ' + p.name + (p.nextStep ? ' → next: ' + p.nextStep : p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
+    L.push('  • ' + p.name + (p.due ? ' (' + p.due + ')' : '') + (p.nextStep ? ' → next: ' + p.nextStep : p.leftOff ? ' (left off: ' + p.leftOff + ')' : ''));
   });
   if (v.wins.length) {
     L.push('', 'DONE IN THE LAST 24 HOURS');
@@ -701,6 +720,16 @@ function selfTest() {
   assert(!buildView([], [], now, TD).cleared, 'nothing kept is not a cleared deck');
   Q[2].nextStep = '';
 
+  var DD = '2026-12-04', D = [{ key: 'a', name: 'a', state: 'kept', lastTouched: ago(0) }, { key: 'b', name: 'b', state: 'kept', lastTouched: ago(1) },
+    { key: 'c', name: 'c', state: 'kept', lastTouched: ago(2) }, { key: 'r', name: 'rent', state: 'kept', lastTouched: ago(20), dueDate: '2026-12-08' },
+    { key: 'f', name: 'far', state: 'kept', lastTouched: ago(20), dueDate: '2026-12-30' }];
+  assert(buildView(D, [], now, DD).quiet.map(function (p) { return p.name; }).join() === 'far', 'in focus = not in Going quiet');
+  assert(pickFocus(D, now, DD).map(function (p) { return p.name; }).join() === 'rent,a,b', 'a hard date this week rises; a far one does not');
+  D[3].skipDate = DD;
+  assert(pickFocus(D, now, DD)[0].name === 'a', 'not today still wins over a date');
+  assert(dueLabel('2026-12-08', DD) === 'by Tue' && dueLabel('2026-12-04', DD) === 'by today' && dueLabel('2026-12-05', DD) === 'by tomorrow' &&
+    dueLabel('2026-12-30', DD) === 'by Dec 30' && dueLabel('2026-12-01', DD) === 'date passed' && dueLabel('', DD) === '', 'due labels');
+  assert(digestText(buildView([D[4]], [], now, DD)).text.indexOf('far (by Dec 30)') < 0, 'far date not in focus');
   // finishing: done leaves focus/quiet/projects, shows in finished (newest first), Gmail/Calendar never touch it
   var F = [{ key: 'gh:f', name: 'fin', aliases: 'pc:f', state: 'done', doneDate: '2026-12-02', lastTouched: ago(1), focusDate: '2026-12-04' },
            { key: 'gh:g', name: 'old', aliases: '', state: 'done', doneDate: '2026-11-01', lastTouched: ago(40) },

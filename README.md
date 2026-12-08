@@ -63,6 +63,7 @@ You don't have to do anything: projects appear as you work. When you want more:
 - **Help me start:** on a project with no next step, tap **✨ Help me start** for 3 or 4 tiny first steps and tap one to add it. The ideas are built in and private. If you want smarter ones, turn on AI under the **gear** with your own Anthropic API key (off by default; see [privacy](docs/privacy.md)).
 - **Capture:** tap **+** (or press `n`) to jot a thought. It waits in your Inbox until you make it a project, add it to one as a step, or clear it.
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
+- **Optional hard dates:** open a project and set **Needs to happen by** for rent, school or work deadlines. In the week before, it moves up into today's focus and shows a gentle "by Fri". It never says overdue.
 - **Finish:** **Mark finished ✓** celebrates a project and puts it on your Finished shelf. Each project also keeps its trail of recent activity.
 - **Undo:** most actions show an **Undo** button for a few seconds. On a keyboard, `/` finds a project and `?` lists shortcuts.
 - **Rhythms:** a 7 AM email and push with today's focus, 45-minute focus blocks on your calendar that **keep up with your plan** all day (they list your next steps, move to a free slot, and disappear when you set a project aside), an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.

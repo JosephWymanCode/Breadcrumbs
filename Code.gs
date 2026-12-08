@@ -3,7 +3,7 @@
 //   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
-var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal', 'skipDate', 'snoozeUntil', 'snoozedAt'];
+var PROJ_COLS = ['key', 'name', 'aliases', 'state', 'lastTouched', 'leftOff', 'nextStep', 'focusDate', 'link', 'steps', 'doneDate', 'stirred', 'goal', 'skipDate', 'snoozeUntil', 'snoozedAt', 'dueDate'];
 var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
@@ -429,6 +429,7 @@ function act(k, action, key, arg) {
     if (action === 'skip' && open) { p.skipDate = today_(); if (p.focusDate === today_()) p.focusDate = ''; }
     if (action === 'snooze' && open) { var n = parseInt(arg, 10); n = isNaN(n) ? 7 : Math.min(Math.max(n, 1), 365); p.snoozeUntil = addDays(today_(), n); p.snoozedAt = new Date().toISOString(); if (p.focusDate === today_()) p.focusDate = ''; }
     if (action === 'unsnooze') p.snoozeUntil = '';
+    if (action === 'due') p.dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(arg)) ? String(arg) : ''; // '' clears it
     if (action === 'note' || String(action).indexOf('step-') === 0) {
       var now = new Date(), done = stepAction(p, action, arg, now);
       if (done) { // a ticked step is a win: touch the project and log it like any other activity
