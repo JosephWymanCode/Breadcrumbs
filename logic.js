@@ -54,6 +54,10 @@ function cleanSettings(o) {
   var tok = String(o.githubToken || '').trim();
   if (tok.length > 255 || /\s/.test(tok)) bad('That GitHub token looks off.');
   if (tok) s.githubToken = tok;
+  s.aiSteps = !!o.aiSteps;
+  var ak = String(o.anthropicKey || '').trim();
+  if (ak && (!/^sk-ant-\S+$/.test(ak) || ak.length > 300)) bad('That Anthropic key looks off. It starts with sk-ant-');
+  if (ak) s.anthropicKey = ak;
   return s;
 }
 
@@ -122,6 +126,14 @@ function applyActivity(projects, a) {
     p.link = a.link || p.link;
   }
   return p;
+}
+
+// Activities not already in `logged` (Activity rows). Same time, source, detail and link = the same event read twice.
+function newActs(acts, logged) {
+  var id = function (a) { return [new Date(a.time).toISOString(), a.source, a.detail || '', a.link || ''].join('|'); };
+  var oldest = Math.min.apply(null, acts.map(function (a) { return +new Date(a.time); })), seen = {};
+  logged.forEach(function (r) { if (+new Date(r.time) >= oldest) seen[id(r)] = 1; });
+  return acts.filter(function (a) { var k = id(a); if (seen[k]) return false; seen[k] = 1; return true; });
 }
 
 // Focus-timer minutes from the page: whole minutes capped at 240, or 0 (don't log) for under a minute or junk.
@@ -221,6 +233,31 @@ function stepAction(p, action, arg, now) {
   }
   saveSteps(p, steps);
   return out;
+}
+
+// ---------- help me start ----------
+// Built-in step ideas: no AI, nothing leaves Google. Tiny, concrete, and they skip steps the project already has.
+function starterSteps(p) {
+  var where = { gh: 'Open the repo', drive: 'Open the folder in Drive', pc: 'Open the project folder' }[String(p.key).split(':')[0]];
+  var left = String(p.leftOff || '').replace(/^(edited|commit:|email:|meeting:|done:|PR:|issue:)\s*/i, '').trim();
+  var ideas = [
+    left ? 'Look at where you left off: ' + left : where || 'Open whatever this project lives in',
+    'Write one sentence: what does "done" look like?',
+    'Do the smallest piece you can finish in 5 minutes',
+    'Write down the one thing that feels stuck',
+    'Tell someone you\'re starting on ' + p.name
+  ];
+  if (left && where) ideas.splice(1, 0, where);
+  var have = stepsOf(p).map(function (s) { return s.text.toLowerCase(); });
+  return ideas.map(stepText).filter(function (t, i, a) { return t && a.indexOf(t) === i && have.indexOf(t.toLowerCase()) < 0; }).slice(0, 4);
+}
+
+// AI step ideas from the model: a clean list of 3 to 5 short steps, or null if the reply isn't usable.
+function cleanSuggestions(o) {
+  var list = o && Array.isArray(o.steps) ? o.steps : null;
+  if (!list) return null;
+  list = list.map(stepText).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).slice(0, 5);
+  return list.length ? list : null;
 }
 
 // Snoozed until a later day; on the snoozeUntil day itself it is back.
@@ -392,7 +429,7 @@ function digestText(v, url) {
   }
   var waiting = (v.goals || []).filter(function (g) { return g.state === 'waiting' && g.projects.some(function (p) { return p.state === 'kept'; }); })[0];
   if (waiting) L.push('', 'A goal that\'s been resting: ' + waiting.emoji + ' ' + waiting.name);
-  if (v.detected.length) L.push('', v.detected.length + ' new project(s) detected. Keep or ignore them in the app.');
+  if (v.detected.length) L.push('', v.detected.length + (v.detected.length === 1 ? ' new project' : ' new projects') + ' spotted. Keep or ignore them in the app.');
   if (url) L.push('', url);
   return {
     subject: 'Today: ' + (v.focus.map(function (p) { return p.name; }).join(', ') || 'pick a focus'),
@@ -619,6 +656,9 @@ function selfTest() {
   assert(v2.quiet.length === 1 && v2.quiet[0].name === 'e', 'quiet = dormant');
   assert(v2.inbox.length === 0, 'inbox defaults to empty');
 
+  var na = newActs([{ time: ago(1), source: 'gmail', detail: 'email: x', link: 'l' }, { time: ago(1), source: 'gmail', detail: 'email: x', link: 'l' }, { time: ago(0), source: 'drive', detail: 'd' }],
+    [{ time: ago(0), source: 'drive', key: 'k', detail: 'd', link: '' }]);
+  assert(na.length === 1 && na[0].source === 'gmail', 'newActs drops repeats within a batch and rows already logged');
   var pc = cleanPcItems([{ name: 'Robot', file: 'a.py', time: ago(0) }, { name: 'X', time: 'nope' }, { name: 'Y', time: new Date(+now + DAY_MS).toISOString() },
     { name: 'Z', time: new Date(+now + 60000).toISOString() }, { time: ago(0) }, null], now);
   assert(pc.acts.length === 2 && pc.skipped === 4 && pc.acts[0].key === 'pc:robot' && pc.acts[1].name === 'Z', 'pc items: bad/future skipped, small skew ok');
@@ -749,6 +789,10 @@ function selfTest() {
   var T = [{ key: 'gh:f', detail: '1' }, { key: 'x', detail: 'no' }, { key: 'pc:f', detail: '2' }, { key: 'gh:f', detail: '3' }];
   assert(trailFor(F[0], T, 2).map(function (a) { return a.detail; }).join() === '3,2', 'trail newest first, aliases count, capped');
 
+  var ss = starterSteps({ key: 'gh:x', name: 'X', leftOff: 'commit: add login', steps: JSON.stringify([{ id: '1', text: 'Open the repo', done: true }]) });
+  assert(ss[0] === 'Look at where you left off: add login' && ss.indexOf('Open the repo') < 0 && ss.length === 4, 'starter steps: ' + ss);
+  assert(starterSteps({ key: 'me:y', name: 'Y' })[0] === 'Open whatever this project lives in', 'starter steps, no trail');
+  assert(cleanSuggestions({ steps: [' a ', 'a', '', 'b'] }).join() === 'a,b' && cleanSuggestions({}) === null && cleanSuggestions({ steps: [''] }) === null, 'clean AI suggestions');
   // micro-steps
   var S = { nextStep: 'open the file' };
   assert(stepsOf(S).length === 1 && stepsOf(S)[0].text === 'open the file', 'old nextStep migrates to first step');
@@ -839,4 +883,4 @@ function selfTest() {
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { addDays: addDays, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, newActs: newActs, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };

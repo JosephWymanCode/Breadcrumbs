@@ -8,7 +8,19 @@ Breadcrumbs is a planner you never have to fill in. It quietly notices what you 
 
 **Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) To re-record it: `npm install && npx playwright install chromium`, put ffmpeg on your PATH, then run `node demo/record.js`.
 
-## Install in about 10 minutes
+## Install in about 5 minutes
+
+You need a Google account and a computer (not a phone) for this part. You don't need to know how to code.
+
+1. **Copy the template.** Open [the Breadcrumbs template](https://docs.google.com/spreadsheets/d/TEMPLATE_ID/copy) and click **Make a copy**. This gives you your own Sheet with Breadcrumbs inside it.
+2. **Open the script.** In your copy, click **Extensions → Apps Script**.
+3. **Deploy.** Click the blue **Deploy** button → **New deployment**. Click the gear next to **Select type** and pick **Web app**. Set **Execute as: Me** and **Who has access: Anyone**. Click **Deploy**.
+4. **Allow it.** Click **Authorize access** and pick your account. You'll see **"Google hasn't verified this app"**. That's expected: it's your own copy, not an app from a company. Click **Advanced**, then **Go to Breadcrumbs (unsafe)**, then **Allow**. ([What it reads](docs/privacy.md).)
+5. **Open it and press "Set up Breadcrumbs".** Copy the **Web app** URL (it ends in `/exec`), open it in a new tab straight away, and press the button. It shows your **personal link**: bookmark it, and keep it private.
+
+Your projects are stored in the Sheet you copied. The rest of this section is the same install done by hand, if you'd rather not use the template.
+
+## Install by hand in about 10 minutes
 
 You need a Google account and a computer (not a phone) for this part. You don't need to know how to code. Each step is one thing to do.
 
@@ -30,7 +42,7 @@ That's it. The setup page also shows how to put Breadcrumbs on your phone's home
 
 ### Optional extras
 
-**GitHub.** Make a token at <https://github.com/settings/tokens> (**Generate new token (classic)**, tick the `repo` box so private repos count too). Open Breadcrumbs, tap the **gear** at the top, and paste your username and the token under **GitHub**.
+**GitHub.** Make a read-only token at <https://github.com/settings/personal-access-tokens/new> (a **fine-grained** token). Under **Repository access** pick **All repositories**, and under **Permissions** set **Contents** to **Read-only** (so it can show commit messages) and, under **Account**, **Events** to **Read-only** (so private repos count too). Breadcrumbs only reads; this token can't change or delete your code. Open Breadcrumbs, tap the **gear** at the top, and paste your username and the token under **GitHub**.
 
 **Phone push in the morning.** Install the free **ntfy** app (App Store or Google Play), tap **+**, and subscribe to the topic shown on the setup page (it's also in Breadcrumbs under the **gear**). Treat the topic name like a password.
 
@@ -49,6 +61,7 @@ You don't have to do anything: projects appear as you work. When you want more:
 - **Today** shows up to 3 projects, each with where you left off. Tap **▶ Start 5 min** for a calm focus timer (add a body-doubling link like Focusmate in Settings). Not feeling it? **Not today** swaps in something else, **Snooze** hides a project for 3 days to a month, and the **Energy: Low** switch keeps the day light.
 - **Smarter focus:** today's three are picked from your pins, hard dates in the next week, what you touched recently and what hasn't had a turn in a while. Goals, low energy and the time of day nudge the order (late in the day, projects with a ready next step come first). Each card says in one line why it's there when that isn't obvious.
 - **Steps:** break a project into tiny steps. The next one shows on its card; tick it when done.
+- **Help me start:** on a project with no next step, tap **✨ Help me start** for 3 or 4 tiny first steps and tap one to add it. The ideas are built in and private. If you want smarter ones, turn on AI under the **gear** with your own Anthropic API key (off by default; see [privacy](docs/privacy.md)).
 - **Capture:** tap **+** (or press `n`) to jot a thought. It waits in your Inbox until you make it a project, add it to one as a step, or clear it.
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
 - **Optional hard dates:** open a project and set **Needs to happen by** for rent, school or work deadlines. In the week before, it moves up into today's focus and shows a gentle "by Fri". It never says overdue.
@@ -126,3 +139,4 @@ Ask Claude about your work: with the Google Sheets connector, try *"Read my Brea
   - `npm test`: logic self-test plus `dev/tests/*.js`, which run the real `Code.gs` on fake Apps Script services (`dev/gas.js`)
   - `npm run dev`: the app at http://localhost:8787 with sample data (`dev/seed.json`). `FRESH=1 npm run dev` serves a not-yet-set-up copy (the setup page).
   - `npm run e2e`: browser tests in `dev/e2e/*.js` (screenshots go to `dev/out/`)
+  - GitHub Actions (`.github/workflows/test.yml`) runs both on every pull request.

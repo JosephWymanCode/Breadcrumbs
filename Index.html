@@ -229,6 +229,8 @@
   .set small { display:block; color:var(--mute); font-size:13px; font-weight:400; overflow-wrap:anywhere; }
   .field { color-scheme:light dark; min-height:40px; padding:0 10px; border:1px solid var(--line); border-radius:12px; background:var(--bg); font-size:15px; min-width:0; }
   .field.n { width:76px; text-align:center; }
+  .help { display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin:6px 0 4px; }
+  .help .idea { text-align:left; white-space:normal; height:auto; min-height:36px; padding:6px 12px; }
   .times { display:flex; flex-wrap:wrap; gap:8px; width:100%; }
   .times .field { flex:1 1 120px; padding:0 8px; }
   .wide { flex:1 1 100%; display:flex; gap:8px; }
@@ -313,6 +315,7 @@ var DONE = { keep: 'Added to your projects', ignore: 'Ignored. It won\'t come ba
 // add an act() name here to give its toast an Undo button
 var UNDOABLE = ['due', 'ignore', 'park', 'merge', 'rename', 'finish', 'snooze', 'skip', 'goal', 'step-del'];
 var Q = ''; // Projects search text
+var QUIET_MAX = 5; // Today lists this many quiet projects, like the morning email; the rest are in Projects
 var ADDING = null; // project key whose "+ add a step" input stays open for rapid entry
 var TRAIL = {}; // key -> activity rows, cleared on every render
 
@@ -385,7 +388,7 @@ function tick(s) {
 }
 function next(p) {
   var st = p.steps || [], open = st.filter(function (s) { return !s.done; });
-  if (!open.length) return '<button class="next empty" data-edit="note">+ tiny next step</button>';
+  if (!open.length) return '<div class="nextrow"><button class="next empty" data-edit="note">+ tiny next step</button>' + helpBtn() + '</div>';
   return '<div class="nextrow">' + tick(open[0]) + '<button class="next" data-edit="note">→ ' + esc(open[0].text) + '</button>' +
     (st.length > 1 ? '<span class="cnt">' + (st.length - open.length + 1) + ' of ' + st.length + '</span>' : '') + '</div>';
 }
@@ -400,7 +403,23 @@ function stepList(p) {
   return (st.length ? '<ul class="steps">' + open.map(li).join('') +
     (done.length ? '<li><details class="donel"><summary>✓ ' + done.length + ' done</summary><ul class="steps">' + done.map(li).join('') + '</ul></details></li>' : '') +
     '</ul>' : '') + (st.length >= 30 && !done.length ? '<p class="left">30 steps is the max. Tick or delete one to add more.</p>'
-      : '<button class="next empty" data-edit="step-add">+ add a step</button>');
+      : '<button class="next empty" data-edit="step-add">+ add a step</button>' + (open.length ? '' : helpBtn()));
+}
+function helpBtn() { return '<button class="next empty" data-help>✨ Help me start</button>'; }
+// "Help me start": ideas for tiny first steps. Tapping one adds it; nothing is saved otherwise.
+function showHelp(btn, key) {
+  var card = btn.closest('[data-key]'), old = card.querySelector('.help'); if (old) old.remove();
+  var box = document.createElement('div');
+  box.className = 'help'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Step ideas');
+  box.innerHTML = '<p class="left">Thinking of small steps…</p>';
+  (btn.closest('.nextrow') || btn).insertAdjacentElement('afterend', box);
+  google.script.run.withSuccessHandler(function (r) {
+    if (!box.isConnected) return;
+    box.innerHTML = '<p class="left">' + esc(r.note || (r.ai ? 'Ideas from AI. Tap one to add it.' : 'Some ideas. Tap one to add it.')) + '</p>' +
+      r.steps.map(function (t) { return '<button class="btn sm idea" data-a="step-add" data-arg="' + esc(t) + '" data-msg="Added. Start with that one.">+ ' + esc(t) + '</button>'; }).join('') +
+      '<button class="txt" data-cancel>Not these</button>';
+    var first = box.querySelector('.idea'); if (first) first.focus();
+  }).withFailureHandler(function (e) { if (box.isConnected) box.innerHTML = '<p class="left">Couldn\'t get ideas: ' + esc(e.message) + '</p>'; }).suggestSteps(K, key);
 }
 function menu(items) {
   return '<details class="menu"><summary aria-label="More actions">⋯</summary><div class="pop">' + items.map(function (i) {
@@ -571,15 +590,17 @@ function render() {
     if (rp && rp.key) h += '<div class="card resume" data-key="' + esc(rp.key) + '"><p>Your timer for <b>' + esc(rp.name) + '</b> ' +
       (PENDING.endsAt && PENDING.endsAt < Date.now() ? 'finished while you were away.' : 'was still running.') + '</p>' +
       '<div class="actions" style="margin-top:0"><button class="btn sm primary" data-timer="resume">Resume</button><button class="txt" data-timer="drop">Let it go</button></div></div>';
-    h += S.focus.length ? S.focus.map(focusCard).join('') : S.cleared ? empty('🌙', 'You\'ve cleared the deck for today.<br>Rest counts too.') : empty('🌱', 'Nothing active right now.<br>Revive something below, or just start anything. It\'ll show up here.');
+    h += S.focus.length ? S.focus.map(focusCard).join('') : S.cleared ? empty('🌙', 'You\'ve cleared the deck for today.<br>Rest counts too.') : !S.projects.length ? empty('🌱', 'Your projects show up here within the hour, as Breadcrumbs notices what you work on.<br>Or add one yourself.') + '<button class="txt" id="addproj">+ Add a project yourself</button>'
+      : empty('🌱', 'Nothing active right now.<br>' + (S.quiet.length ? 'Revive one from Going quiet below' : 'Pin one from Projects') + ', or just start anything. It\'ll show up here.');
     if (S.wins.length) h += section('Done') + '<div class="card wins"><h3>✓ ' + S.wins.length + (S.wins.length === 1 ? ' project' : ' projects') + ' moved in the last day</h3>' +
       S.wins.map(function (w) { return '<div class="win"><b>' + esc(w.name) + '</b> · ' + esc(w.details.join(', ')) + '</div>'; }).join('') + '</div>';
-    if (S.quiet.length) h += section('Going quiet', S.quiet.length) + '<div class="list">' + S.quiet.map(function (p) {
+    if (S.quiet.length) h += section('Going quiet', S.quiet.length) + '<div class="list">' + S.quiet.slice(0, QUIET_MAX).map(function (p) {
       return '<div class="item" data-key="' + esc(p.key) + '"><span class="dot s-dormant"></span><span class="name">' + esc(p.name) + '</span>' +
         '<span class="age">' + age(p.days) + '</span><button class="txt" data-a="park">Park</button><button class="btn sm primary" data-a="revive">Revive</button></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' +
+      (S.quiet.length > QUIET_MAX ? '<button class="txt" data-tab="projects">See all ' + S.quiet.length + ' in Projects</button>' : '');
   } else if (TAB === 'projects') {
-    h += '<div class="date">' + S.projects.length + ' projects, found automatically</div><h1 tabindex="-1">Projects</h1>';
+    h += '<div class="date">' + S.projects.length + (S.projects.length === 1 ? ' project' : ' projects') + '</div><h1 tabindex="-1">Projects</h1>';
     if (S.projects.length) h += '<input id="q" class="search" type="search" placeholder="Find a project" aria-label="Find a project" autocomplete="off" value="' + esc(Q) + '">' +
       '<div id="results">' + projResults() + '</div>';
     else h += empty('🧭', 'No projects yet.<br>Check the New tab.');
@@ -722,11 +743,14 @@ document.addEventListener('click', function (e) {
   var c = e.target.closest('[data-key]'); if (!c) return;
   var tm = e.target.closest('[data-timer]');
   if (tm) { var v = tm.dataset.timer, old = PENDING; PENDING = null; render(); if (v === 'drop') saveTimer(); else openTimer(c.dataset.key, v === 'resume' ? old : null); return; }
+  var hp = e.target.closest('[data-help]');
+  if (hp) { e.preventDefault(); showHelp(hp, c.dataset.key); return; }
   var ed = e.target.closest('[data-edit]');
   if (ed) { e.preventDefault(); startEdit(ed, ed.dataset.edit, c.dataset.key); return; }
   var a = e.target.closest('[data-a]');
   if (a && a.dataset.a === 'snooze' && !a.dataset.arg) { e.preventDefault(); snoozeChooser(a, c); return; }
-  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg, a.dataset.msg); }
+  if (a) { e.preventDefault(); if (a.dataset.a === 'finish') burst(a); act(a.dataset.a, c.dataset.key, a.dataset.a === 'step-done' ? { id: a.dataset.arg, done: !a.classList.contains('on') } : a.dataset.arg,
+    a.dataset.a === 'focus' ? (project(c.dataset.key).focusDate === S.today ? 'Unpinned' : 'Pinned for today') : a.dataset.msg); }
 });
 document.addEventListener('toggle', function (e) { if (e.target.matches('details.proj') && e.target.open) loadTrail(e.target); }, true);
 document.addEventListener('change', function (e) {
@@ -944,10 +968,15 @@ function renderSettings() {
     section('Going quiet') + '<div class="list">' +
     setRow('Active for', 'Days since you last touched it', num('activeDays', 1, 60)) +
     setRow('Quiet after', 'Days before it shows in "Going quiet"', num('dormantDays', 2, 365)) + '</div>' +
+    section('Step ideas') + '<div class="list">' +
+    sw('aiSteps', 'Use AI for "Help me start"', 'Off by default. Sends a project\'s name and recent activity to Anthropic. Without it, you get simple built-in ideas.') +
+    '<div class="item set"><span class="grow">Anthropic API key<small>' + (s.hasAiKey ? 'Saved. Paste a new one to replace it.' : 'Your own key from console.anthropic.com. A few taps a day costs pennies a month.') + '</small></span><div class="wide">' +
+      '<input class="field" type="password" name="anthropicKey" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key">' +
+      (s.hasAiKey ? '<button class="btn sm" data-set="clearaikey">Remove</button>' : '') + '</div></div></div>' +
     section('GitHub') + '<div class="list">' +
-    setRow('Username', '', '<input class="field" name="githubUser" maxlength="39" autocomplete="off" value="' + esc(s.githubUser) + '">') +
-    '<div class="item set"><span class="grow">Token<small>' + (s.hasToken ? 'Saved. Paste a new one to replace it.' : 'Classic token with repo scope.') + '</small></span><div class="wide">' +
-      '<input class="field" type="password" name="githubToken" maxlength="255" autocomplete="off" placeholder="' + (s.hasToken ? '••••••••' : 'ghp_…') + '" aria-label="GitHub token">' +
+    '<div class="item set"><span class="grow">Username</span><div class="wide"><input class="field" name="githubUser" maxlength="39" autocomplete="off" aria-label="GitHub username" value="' + esc(s.githubUser) + '"></div></div>' +
+    '<div class="item set"><span class="grow">Token<small>' + (s.hasToken ? 'Saved. Paste a new one to replace it.' : 'A read-only fine-grained token: Contents and Events set to Read-only. See the README.') + '</small></span><div class="wide">' +
+      '<input class="field" type="password" name="githubToken" maxlength="255" autocomplete="off" placeholder="' + (s.hasToken ? '••••••••' : 'github_pat_…') + '" aria-label="GitHub token">' +
       (s.hasToken ? '<button class="btn sm" data-set="cleartoken">Remove</button>' : '') + '</div></div></div>' +
     section('Phone push') + '<div class="list">' +
     copyRow('ntfy topic', s.ntfyTopic, s.ntfyTopic ? '<a class="txt" href="https://ntfy.sh/' + encodeURIComponent(s.ntfyTopic) + '" target="_blank" rel="noopener">Subscribe at ntfy.sh/' + esc(s.ntfyTopic) + ' ↗</a>' : '') + '</div>' +
@@ -972,6 +1001,7 @@ function settingsAction(el) {
   if (a === 'close') { document.body.classList.remove('in-settings'); window.scrollTo(0, 0); $('.gear').focus(); } // the gear was hidden with main; send focus back to it
   if (a === 'secret') { el.closest('.item').outerHTML = copyRow('Secret', K); }
   if (a === 'cleartoken') setRun('saveSettings', [{ clearToken: true }], 'Token removed');
+  if (a === 'clearaikey') setRun('saveSettings', [{ clearAiKey: true }], 'Key removed');
   if (a === 'copy') {
     var input = el.parentNode.querySelector('input'), ok = function () { toast('Copied'); };
     var fallback = function () { input.select(); try { document.execCommand('copy'); ok(); } catch (x) { toast('Selected. Copy it from there.'); } };
@@ -985,7 +1015,7 @@ function settingsAction(el) {
       email: v('email').checked, push: v('push').checked, blocks: v('blocks').checked,
       eveningHour: v('eveningHour').value, weekly: v('weekly').checked,
       activeDays: v('activeDays').value, dormantDays: v('dormantDays').value,
-      githubUser: v('githubUser').value, githubToken: v('githubToken').value, bodyDoubleUrl: v('bodyDoubleUrl').value
+      githubUser: v('githubUser').value, githubToken: v('githubToken').value, aiSteps: v('aiSteps').checked, anthropicKey: v('anthropicKey').value, bodyDoubleUrl: v('bodyDoubleUrl').value
     }], 'Saved');
   }
 }

@@ -68,6 +68,8 @@ function load(opts) {
   ctx.SpreadsheetApp = {
     create(name) { const id = 'sheet-' + Object.keys(books).length; books[id] = makeSpreadsheet(id); return books[id]; },
     openById(id) { if (!books[id]) throw new Error('No spreadsheet ' + id); return books[id]; },
+    // opts.bound: the script lives in a Sheet (the template copy); otherwise it is standalone and this returns null
+    getActiveSpreadsheet: () => (opts.bound ? (books.bound = books.bound || makeSpreadsheet('bound')) : null),
   };
   ctx.LockService = { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) };
   const fmt = (d, tz, f) => {
@@ -100,6 +102,10 @@ function load(opts) {
   ctx.UrlFetchApp = {
     fetch(url, o) {
       ctx.__fetched.push({ url, o });
+      if (/api\.anthropic\.com/.test(url)) { // ctx.__anthropic: a reply body, a function(request) -> body, or null for a 500
+        const body = typeof ctx.__anthropic === 'function' ? ctx.__anthropic(JSON.parse(o.payload)) : ctx.__anthropic;
+        return { getResponseCode: () => (body == null ? 500 : 200), getContentText: () => JSON.stringify(body == null ? { error: 'down' } : body) };
+      }
       if (/api\.github\.com/.test(url)) {
         const body = typeof ctx.__github === 'function' ? ctx.__github(url) : ctx.__github;
         return { getResponseCode: () => (body == null ? 404 : 200), getContentText: () => JSON.stringify(body == null ? {} : body) };
@@ -108,19 +114,24 @@ function load(opts) {
     },
   };
   const ev = e => ({ getTitle: () => e.title, getDescription: () => e.description || '', getStartTime: () => e.start, getEndTime: () => e.end,
-    isAllDayEvent: () => !!e.allDay, setTitle: t => { e.title = t; }, setDescription: d => { e.description = d; },
+    isAllDayEvent: () => !!e.allDay, setVisibility: v => { e.visibility = v; }, setTitle: t => { e.title = t; }, setDescription: d => { e.description = d; },
     deleteEvent: () => { ctx.__events.splice(ctx.__events.indexOf(e), 1); } });
   ctx.CalendarApp = {
+    Visibility: { PRIVATE: 'PRIVATE', DEFAULT: 'DEFAULT' },
     getDefaultCalendar: () => ({
       getEvents: (s, e) => ctx.__events.filter(x => x.start < e && x.end > s).map(ev),
       createEvent: (title, start, end, o) => { const x = { title, start, end, description: (o || {}).description || '' }; ctx.__events.push(x); return ev(x); },
       getTimeZone: () => ctx.__tz,
     }),
   };
-  ctx.GmailApp = { search: () => ctx.__gmail.map(t => ({ getFirstMessageSubject: () => t.subject, getLastMessageDate: () => new Date(t.time), getPermalink: () => 'https://mail/' + t.subject })) };
+  // search/searchFiles honour the date window in the query (Gmail after:/before: seconds, Drive modifiedDate), newest first, like the real ones
+  const between = (t, from, to) => +new Date(t) > from && +new Date(t) <= to;
+  const gmailWin = q => { const a = /after:(\d+)/.exec(q), b = /before:(\d+)/.exec(q); return [a ? +a[1] * 1000 : -Infinity, b ? +b[1] * 1000 : Infinity]; };
+  const driveWin = q => { const a = /modifiedDate > '([^']+)'/.exec(q), b = /modifiedDate <= '([^']+)'/.exec(q); return [a ? +new Date(a[1]) : -Infinity, b ? +new Date(b[1]) : Infinity]; };
+  ctx.GmailApp = { search: (q, start, max) => ctx.__gmail.filter(t => between(t.time, ...gmailWin(q))).sort((x, y) => +new Date(y.time) - +new Date(x.time)).slice(start || 0, (start || 0) + (max || 500)).map(t => ({ getFirstMessageSubject: () => t.subject, getLastMessageDate: () => new Date(t.time), getPermalink: () => 'https://mail/' + t.subject })) };
   ctx.DriveApp = {
     getRootFolder: () => ({ getId: () => 'root' }),
-    searchFiles: () => { let i = 0; const fs_ = ctx.__drive; return { hasNext: () => i < fs_.length, next: () => { const f = fs_[i++];
+    searchFiles: q => { let i = 0; const fs_ = ctx.__drive.filter(f => between(f.time, ...driveWin(q))); return { hasNext: () => i < fs_.length, next: () => { const f = fs_[i++];
       const parent = f.folder ? [{ getId: () => f.folder, getName: () => f.folderName || f.folder }] : [];
       let pi = 0; return { getId: () => f.id, getName: () => f.name, getUrl: () => 'https://drive/' + f.id, getLastUpdated: () => new Date(f.time),
         getParents: () => ({ hasNext: () => pi < parent.length, next: () => parent[pi++] }) }; } }; },

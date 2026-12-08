@@ -1,0 +1,253 @@
+{
+"projects": [
+{
+"key": "me:p0",
+"name": "Q4 board deck",
+"state": "kept",
+"lastTouched": "-0.1d",
+"leftOff": "",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p1",
+"name": "Guitar lessons",
+"state": "kept",
+"lastTouched": "-0.3d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p2",
+"name": "Client: Globex renewal",
+"state": "kept",
+"lastTouched": "-0.5d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p3",
+"name": "Hiring: senior PM",
+"state": "kept",
+"lastTouched": "-1d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p4",
+"name": "Expense reports",
+"state": "kept",
+"lastTouched": "-1.2d",
+"leftOff": "edited notes",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p5",
+"name": "Team offsite planning",
+"state": "kept",
+"lastTouched": "-2d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p6",
+"name": "Kitchen renovation",
+"state": "kept",
+"lastTouched": "-2.5d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p7",
+"name": "Kid's school forms",
+"state": "kept",
+"lastTouched": "-4d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p8",
+"name": "Marathon training plan",
+"state": "kept",
+"lastTouched": "-5d",
+"leftOff": "edited notes",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p9",
+"name": "Personal finance spreadsheet",
+"state": "kept",
+"lastTouched": "-6d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p10",
+"name": "Blog: lessons from scaling a remote team across five time zones without losing your mind",
+"state": "kept",
+"lastTouched": "-8d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p11",
+"name": "Side project: recipe app",
+"state": "kept",
+"lastTouched": "-9d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p12",
+"name": "Learn Spanish",
+"state": "kept",
+"lastTouched": "-11d",
+"leftOff": "",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p13",
+"name": "Dentist + doctor appointments",
+"state": "kept",
+"lastTouched": "-13d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p14",
+"name": "Car registration renewal",
+"state": "kept",
+"lastTouched": "-15d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p15",
+"name": "Garden beds",
+"state": "kept",
+"lastTouched": "-16d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p16",
+"name": "Wedding toast for Sam",
+"state": "kept",
+"lastTouched": "-20d",
+"leftOff": "edited notes",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p17",
+"name": "Taxes 2026",
+"state": "kept",
+"lastTouched": "-25d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p18",
+"name": "Book club pick",
+"state": "kept",
+"lastTouched": "-30d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p19",
+"name": "Home network upgrade",
+"state": "kept",
+"lastTouched": "-35d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p20",
+"name": "Client: Initech audit",
+"state": "kept",
+"lastTouched": "-40d",
+"leftOff": "edited notes",
+"nextStep": "email Bob"
+},
+{
+"key": "me:p21",
+"name": "Performance reviews",
+"state": "kept",
+"lastTouched": "-2.8d",
+"leftOff": "",
+"nextStep": ""
+},
+{
+"key": "me:p22",
+"name": "Podcast guest prep",
+"state": "kept",
+"lastTouched": "-0.8d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p23",
+"name": "Photo album for mom",
+"state": "kept",
+"lastTouched": "-3.5d",
+"leftOff": "edited notes",
+"nextStep": ""
+},
+{
+"key": "me:p24",
+"name": "Conference talk proposal",
+"state": "kept",
+"lastTouched": "-60d",
+"leftOff": "",
+"nextStep": "email Bob"
+},
+{
+"key": "gh:acme-api",
+"name": "acme-api",
+"state": "detected",
+"lastTouched": "-0.2d",
+"leftOff": "commit: wip"
+},
+{
+"key": "gh:globex-sheet",
+"name": "globex-sheet",
+"state": "detected",
+"lastTouched": "-0.7d",
+"leftOff": "commit: wip"
+},
+{
+"key": "gh:random-scratch",
+"name": "random-scratch",
+"state": "detected",
+"lastTouched": "-1.2d",
+"leftOff": "commit: wip"
+},
+{
+"key": "gh:tmp-test-repo",
+"name": "tmp-test-repo",
+"state": "detected",
+"lastTouched": "-1.7d",
+"leftOff": "commit: wip"
+},
+{
+"key": "gh:Untitled document",
+"name": "Untitled document",
+"state": "detected",
+"lastTouched": "-2.2d",
+"leftOff": "commit: wip"
+}
+],
+"activity": [
+{
+"time": "-0.1d",
+"source": "drive",
+"key": "me:p0",
+"detail": "edited Board deck v3"
+},
+{
+"time": "-0.3d",
+"source": "gmail",
+"key": "me:p1",
+"detail": "email: Re: Acme kickoff"
+}
+]
+}

@@ -20,9 +20,10 @@ function appUrl_() { return ScriptApp.getService().getUrl() + '?k=' + prop_('SEC
 function setup() {
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SHEET_ID')) {
-    var ss = SpreadsheetApp.create('Breadcrumbs');
-    ss.getSheets()[0].setName('Projects');
-    ss.insertSheet('Activity');
+    var bound = null;
+    try { bound = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {} // a copy of the template Sheet: use that Sheet (see docs/template.md)
+    var ss = bound || SpreadsheetApp.create('Breadcrumbs');
+    if (!bound) { ss.getSheets()[0].setName('Projects'); ss.insertSheet('Activity'); }
     props.setProperty('SHEET_ID', ss.getId());
   }
   [['Projects', PROJ_COLS], ['Activity', ACT_COLS], ['Goals', GOAL_COLS]].forEach(function (x) { ensureCols_(x[0], x[1]); });
@@ -62,7 +63,7 @@ function settings_() {
     focusMinutes: n('FOCUS_MINUTES', 45), morningHour: n('MORNING_HOUR', 7),
     email: p.SEND_EMAIL !== 'off', push: p.SEND_PUSH !== 'off', blocks: p.MAKE_BLOCKS !== 'off',
     activeDays: n('ACTIVE_DAYS', 3), dormantDays: n('DORMANT_DAYS', 14), githubUser: p.GITHUB_USER || '',
-    bodyDoubleUrl: p.BODY_DOUBLE_URL || '',
+    bodyDoubleUrl: p.BODY_DOUBLE_URL || '', aiSteps: p.AI_STEPS === 'on', // AI is opt-in: missing = off
     eveningHour: hourFrom(p.EVENING_TIME, 18), weekly: String(p.WEEKLY || '').trim().toLowerCase() !== 'off' // null hour = evening push off
   };
 }
@@ -72,6 +73,7 @@ function getSettings(k) {
   check_(k);
   var s = settings_();
   s.hasToken = !!prop_('GITHUB_TOKEN');
+  s.hasAiKey = !!prop_('ANTHROPIC_KEY');
   s.ntfyTopic = prop_('NTFY_TOPIC') || '';
   s.execUrl = ScriptApp.getService().getUrl();
   s.status = JSON.parse(prop_('STATUS') || '{}');
@@ -84,15 +86,19 @@ function saveSettings(k, o) {
   for (x in before) merged[x] = before[x];
   for (x in (o || {})) merged[x] = o[x];
   var s = cleanSettings(merged), on = function (b) { return b ? 'on' : 'off'; }, props = PropertiesService.getScriptProperties();
+  if (o && o.clearAiKey) s.aiSteps = false;
+  if (s.aiSteps && !s.anthropicKey && !prop_('ANTHROPIC_KEY')) throw new Error('Add your Anthropic API key to turn on AI ideas.');
   props.setProperties({
     FOCUS_TIMES: s.focusTimes.join(','), FOCUS_MINUTES: String(s.focusMinutes), MORNING_HOUR: String(s.morningHour),
     SEND_EMAIL: on(s.email), SEND_PUSH: on(s.push), MAKE_BLOCKS: on(s.blocks),
     ACTIVE_DAYS: String(s.activeDays), DORMANT_DAYS: String(s.dormantDays), GITHUB_USER: s.githubUser,
-    BODY_DOUBLE_URL: s.bodyDoubleUrl,
+    BODY_DOUBLE_URL: s.bodyDoubleUrl, AI_STEPS: on(s.aiSteps),
     EVENING_TIME: s.eveningHour == null ? 'off' : ('0' + s.eveningHour).slice(-2) + ':00', WEEKLY: on(s.weekly)
   });
   if (s.githubToken) props.setProperty('GITHUB_TOKEN', s.githubToken);
   else if (o && o.clearToken) props.deleteProperty('GITHUB_TOKEN');
+  if (s.anthropicKey) props.setProperty('ANTHROPIC_KEY', s.anthropicKey);
+  else if (o && o.clearAiKey) props.deleteProperty('ANTHROPIC_KEY');
   if (s.morningHour !== before.morningHour || s.eveningHour !== before.eveningHour || s.weekly !== before.weekly) installTriggers_();
   return getSettings(k);
 }
@@ -175,6 +181,7 @@ function ingest_(acts) {
   if (!acts.length) return 0;
   return withLock_(function () {
     var projects = readRows_('Projects', PROJ_COLS), rows = [];
+    acts = newActs(acts, readRows_('Activity', ACT_COLS)); // overlapping runs and GitHub's re-read window must not log anything twice
     acts.sort(function (a, b) { return +new Date(a.time) - +new Date(b.time); }).forEach(function (a) {
       var p = applyActivity(projects, a);
       if (p) rows.push({ time: new Date(a.time).toISOString(), source: a.source, key: p.key, detail: a.detail || '', link: a.link || '' });
@@ -205,8 +212,9 @@ function hourly() {
   Object.keys(sources).forEach(function (name) {
     if (Date.now() - start > HOURLY_BUDGET_MS) return; // out of time: this source tries again next hour
     try {
-      acts = acts.concat(sources[name](new Date(cursor(name)), now));
-      done.push(name);
+      var got = sources[name](new Date(cursor(name)), now); // an array, or {acts, until} when a busy hour was read only up to `until`
+      acts = acts.concat(got.acts || got);
+      done.push({ name: name, until: got.until || now });
       status[name] = statusOf_();
     } catch (e) { // one broken source must not stop the rest
       console.error(name + ': ' + e);
@@ -218,7 +226,7 @@ function hourly() {
   });
   recordStatus_(status);
   ingest_(acts);
-  done.forEach(function (name) { props.setProperty('CURSOR_' + name, now.toISOString()); });
+  done.forEach(function (d) { props.setProperty('CURSOR_' + d.name, d.until.toISOString()); });
   props.setProperty('LAST_RUN', new Date(Math.min.apply(null, Object.keys(sources).map(function (name) { return +new Date(cursor(name)); }))).toISOString());
   if (prop_('PRUNED') !== today_() && Date.now() - start < HOURLY_BUDGET_MS) {
     try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
@@ -235,11 +243,13 @@ function gh_(path) {
   return JSON.parse(res.getContentText());
 }
 
+// GitHub's events feed can lag by hours, so each run re-reads a window before the cursor; ingest_ drops the repeats.
+var GH_OVERLAP_MS = 6 * 3600000;
 function github_(since) {
   var user = prop_('GITHUB_USER');
   if (!user || !prop_('GITHUB_TOKEN')) return [];
   return gh_('/users/' + user + '/events?per_page=100').filter(function (e) {
-    return new Date(e.created_at) > since;
+    return +new Date(e.created_at) > +since - GH_OVERLAP_MS;
   }).map(function (e) {
     var repo = e.repo.name.split('/')[1], pl = e.payload || {}, detail = e.type.replace('Event', '');
     if (e.type === 'PushEvent') {
@@ -252,10 +262,27 @@ function github_(since) {
   });
 }
 
-function drive_(since) {
+// A busy hour can hold more than a run can take. Then read a shorter window [since, until] and let the cursor stop at `until`,
+// so the rest comes next hour instead of being skipped. read(from, to) returns up to max + 1 items.
+function windowed_(since, now, max, read) {
+  var to = now, items;
+  for (var i = 0; i < 10; i++) {
+    items = read(since, to);
+    if (items.length <= max) return { acts: items, until: to };
+    if (+to - +since < 2 * 60000) break; // a single busy minute: keep what fits
+    to = new Date(Math.floor((+since + +to) / 2));
+  }
+  return { acts: items.slice(0, max), until: to };
+}
+
+function drive_(since, now) {
+  return windowed_(since, now, 200, function (from, to) { return driveRead_(from, to, 201); });
+}
+
+function driveRead_(since, until, max) {
   var rootId = DriveApp.getRootFolder().getId(), out = [];
-  var it = DriveApp.searchFiles("modifiedDate > '" + since.toISOString() + "' and 'me' in owners and trashed = false");
-  while (it.hasNext() && out.length < 200) {
+  var it = DriveApp.searchFiles("modifiedDate > '" + since.toISOString() + "' and modifiedDate <= '" + until.toISOString() + "' and 'me' in owners and trashed = false");
+  while (it.hasNext() && out.length < max) {
     var f = it.next();
     if (f.getId() === prop_('SHEET_ID')) continue;
     var parents = f.getParents(), folder = parents.hasNext() ? parents.next() : null;
@@ -270,11 +297,15 @@ function drive_(since) {
   return out;
 }
 
-function gmail_(since) {
-  return GmailApp.search('in:sent after:' + Math.floor(+since / 1000), 0, 50).map(function (t) {
-    var subj = t.getFirstMessageSubject();
-    return { time: t.getLastMessageDate().toISOString(), source: 'gmail', text: subj, detail: 'email: ' + subj, link: t.getPermalink() };
+function gmail_(since, now) {
+  return windowed_(since, now, 50, function (from, to) {
+    return GmailApp.search('in:sent after:' + Math.floor(+from / 1000) + ' before:' + Math.ceil(+to / 1000), 0, 51).map(gmailAct_);
   });
+}
+
+function gmailAct_(t) {
+  var subj = t.getFirstMessageSubject();
+  return { time: t.getLastMessageDate().toISOString(), source: 'gmail', text: subj, detail: 'email: ' + subj, link: t.getPermalink() };
 }
 
 function calendar_(since, now) {
@@ -464,6 +495,47 @@ function getTrail(k, key) {
   return p ? trailFor(p, readRows_('Activity', ACT_COLS), 10) : [];
 }
 
+// "Help me start": 3 to 5 tiny first steps for a project, for the page to offer. Nothing is saved until the user picks one.
+// With AI on (Settings) and a key, Claude suggests them from the name and recent trail; otherwise, or if that fails, built-in ideas.
+function suggestSteps(k, key) {
+  check_(k);
+  var p = findByKey(readRows_('Projects', PROJ_COLS), key);
+  if (!p) return { steps: [], ai: false };
+  if (settings_().aiSteps && prop_('ANTHROPIC_KEY')) {
+    try {
+      var got = aiSteps_(p, trailFor(p, readRows_('Activity', ACT_COLS), 10));
+      if (got) return { steps: got, ai: true };
+    } catch (e) { console.error('aiSteps: ' + e); }
+    return { steps: starterSteps(p), ai: false, note: 'The AI didn\'t answer, so here are some simple ideas.' };
+  }
+  return { steps: starterSteps(p), ai: false };
+}
+
+// shortcut: one request per tap, no caching; fine at a few taps a day.
+function aiSteps_(p, trail) {
+  var open = stepsOf(p).filter(function (s) { return !s.done; }).map(function (s) { return s.text; });
+  var facts = 'Project: ' + p.name + '\nWhere they left off: ' + (p.leftOff || 'unknown') +
+    '\nRecent activity, newest first:\n' + (trail.map(function (a) { return '- ' + a.detail; }).join('\n') || '- none') +
+    (open.length ? '\nSteps already on the list:\n- ' + open.join('\n- ') : '');
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': prop_('ANTHROPIC_KEY'), 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    payload: JSON.stringify({
+      model: 'claude-opus-5-5', max_tokens: 2000, fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: {
+        type: 'object', additionalProperties: false, required: ['steps'],
+        properties: { steps: { type: 'array', items: { type: 'string' } } } } } },
+      system: 'You help someone with ADHD get started on a project. Suggest 3 to 5 next steps they could each do in about 5 minutes. ' +
+        'Each step is one short, concrete action starting with a verb, under 12 words, picking up from where they left off. ' +
+        'No steps that repeat ones already on their list. Warm and plain; never mention deadlines, being behind, or guilt.',
+      messages: [{ role: 'user', content: facts }]
+    })
+  });
+  if (res.getResponseCode() !== 200) throw new Error('Anthropic ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  var body = JSON.parse(res.getContentText()), text = (body.content || []).filter(function (b) { return b.type === 'text'; })[0];
+  return body.stop_reason === 'end_turn' && text ? cleanSuggestions(JSON.parse(text.text)) : null;
+}
+
 // Quick capture: a thought goes to the Inbox sheet in one step.
 function capture(k, text) {
   check_(k);
@@ -536,7 +608,9 @@ function syncBlocks_() {
     var plan = planBlocks(want, ours, busy, made, now, s.focusMinutes, at('21:00'));
     plan.remove.forEach(function (o) { o.ev.deleteEvent(); made.splice(made.indexOf(o.key), 1); }); // pinned again later = a new block
     plan.update.forEach(function (u) { u.ev.setTitle(u.title); u.ev.setDescription(u.description); });
-    plan.create.forEach(function (b) { cal.createEvent(b.title, b.start, b.end, { description: b.description }); made.push(b.key); });
+    plan.create.forEach(function (b) { // private: the description holds the personal link, and work calendars often show details to coworkers
+      cal.createEvent(b.title, b.start, b.end, { description: b.description }).setVisibility(CalendarApp.Visibility.PRIVATE); made.push(b.key);
+    });
     props.setProperty('BLOCKS_MADE', JSON.stringify({ day: day, keys: made }));
   });
 }
