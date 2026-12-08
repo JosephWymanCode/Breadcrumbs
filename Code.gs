@@ -175,6 +175,7 @@ function ingest_(acts) {
   if (!acts.length) return 0;
   return withLock_(function () {
     var projects = readRows_('Projects', PROJ_COLS), rows = [];
+    acts = newActs(acts, readRows_('Activity', ACT_COLS)); // overlapping runs and GitHub's re-read window must not log anything twice
     acts.sort(function (a, b) { return +new Date(a.time) - +new Date(b.time); }).forEach(function (a) {
       var p = applyActivity(projects, a);
       if (p) rows.push({ time: new Date(a.time).toISOString(), source: a.source, key: p.key, detail: a.detail || '', link: a.link || '' });
@@ -205,8 +206,9 @@ function hourly() {
   Object.keys(sources).forEach(function (name) {
     if (Date.now() - start > HOURLY_BUDGET_MS) return; // out of time: this source tries again next hour
     try {
-      acts = acts.concat(sources[name](new Date(cursor(name)), now));
-      done.push(name);
+      var got = sources[name](new Date(cursor(name)), now); // an array, or {acts, until} when a busy hour was read only up to `until`
+      acts = acts.concat(got.acts || got);
+      done.push({ name: name, until: got.until || now });
       status[name] = statusOf_();
     } catch (e) { // one broken source must not stop the rest
       console.error(name + ': ' + e);
@@ -218,7 +220,7 @@ function hourly() {
   });
   recordStatus_(status);
   ingest_(acts);
-  done.forEach(function (name) { props.setProperty('CURSOR_' + name, now.toISOString()); });
+  done.forEach(function (d) { props.setProperty('CURSOR_' + d.name, d.until.toISOString()); });
   props.setProperty('LAST_RUN', new Date(Math.min.apply(null, Object.keys(sources).map(function (name) { return +new Date(cursor(name)); }))).toISOString());
   if (prop_('PRUNED') !== today_() && Date.now() - start < HOURLY_BUDGET_MS) {
     try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
@@ -235,11 +237,13 @@ function gh_(path) {
   return JSON.parse(res.getContentText());
 }
 
+// GitHub's events feed can lag by hours, so each run re-reads a window before the cursor; ingest_ drops the repeats.
+var GH_OVERLAP_MS = 6 * 3600000;
 function github_(since) {
   var user = prop_('GITHUB_USER');
   if (!user || !prop_('GITHUB_TOKEN')) return [];
   return gh_('/users/' + user + '/events?per_page=100').filter(function (e) {
-    return new Date(e.created_at) > since;
+    return +new Date(e.created_at) > +since - GH_OVERLAP_MS;
   }).map(function (e) {
     var repo = e.repo.name.split('/')[1], pl = e.payload || {}, detail = e.type.replace('Event', '');
     if (e.type === 'PushEvent') {
@@ -252,10 +256,27 @@ function github_(since) {
   });
 }
 
-function drive_(since) {
+// A busy hour can hold more than a run can take. Then read a shorter window [since, until] and let the cursor stop at `until`,
+// so the rest comes next hour instead of being skipped. read(from, to) returns up to max + 1 items.
+function windowed_(since, now, max, read) {
+  var to = now, items;
+  for (var i = 0; i < 10; i++) {
+    items = read(since, to);
+    if (items.length <= max) return { acts: items, until: to };
+    if (+to - +since < 2 * 60000) break; // a single busy minute: keep what fits
+    to = new Date(Math.floor((+since + +to) / 2));
+  }
+  return { acts: items.slice(0, max), until: to };
+}
+
+function drive_(since, now) {
+  return windowed_(since, now, 200, function (from, to) { return driveRead_(from, to, 201); });
+}
+
+function driveRead_(since, until, max) {
   var rootId = DriveApp.getRootFolder().getId(), out = [];
-  var it = DriveApp.searchFiles("modifiedDate > '" + since.toISOString() + "' and 'me' in owners and trashed = false");
-  while (it.hasNext() && out.length < 200) {
+  var it = DriveApp.searchFiles("modifiedDate > '" + since.toISOString() + "' and modifiedDate <= '" + until.toISOString() + "' and 'me' in owners and trashed = false");
+  while (it.hasNext() && out.length < max) {
     var f = it.next();
     if (f.getId() === prop_('SHEET_ID')) continue;
     var parents = f.getParents(), folder = parents.hasNext() ? parents.next() : null;
@@ -270,11 +291,15 @@ function drive_(since) {
   return out;
 }
 
-function gmail_(since) {
-  return GmailApp.search('in:sent after:' + Math.floor(+since / 1000), 0, 50).map(function (t) {
-    var subj = t.getFirstMessageSubject();
-    return { time: t.getLastMessageDate().toISOString(), source: 'gmail', text: subj, detail: 'email: ' + subj, link: t.getPermalink() };
+function gmail_(since, now) {
+  return windowed_(since, now, 50, function (from, to) {
+    return GmailApp.search('in:sent after:' + Math.floor(+from / 1000) + ' before:' + Math.ceil(+to / 1000), 0, 51).map(gmailAct_);
   });
+}
+
+function gmailAct_(t) {
+  var subj = t.getFirstMessageSubject();
+  return { time: t.getLastMessageDate().toISOString(), source: 'gmail', text: subj, detail: 'email: ' + subj, link: t.getPermalink() };
 }
 
 function calendar_(since, now) {

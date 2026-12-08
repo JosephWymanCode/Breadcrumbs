@@ -30,7 +30,7 @@ That's it. The setup page also shows how to put Breadcrumbs on your phone's home
 
 ### Optional extras
 
-**GitHub.** Make a token at <https://github.com/settings/tokens> (**Generate new token (classic)**, tick the `repo` box so private repos count too). Open Breadcrumbs, tap the **gear** at the top, and paste your username and the token under **GitHub**.
+**GitHub.** Make a read-only token at <https://github.com/settings/personal-access-tokens/new> (a **fine-grained** token). Under **Repository access** pick **All repositories**, and under **Permissions** set **Contents** to **Read-only** (so it can show commit messages) and, under **Account**, **Events** to **Read-only** (so private repos count too). Breadcrumbs only reads; this token can't change or delete your code. Open Breadcrumbs, tap the **gear** at the top, and paste your username and the token under **GitHub**.
 
 **Phone push in the morning.** Install the free **ntfy** app (App Store or Google Play), tap **+**, and subscribe to the topic shown on the setup page (it's also in Breadcrumbs under the **gear**). Treat the topic name like a password.
 
