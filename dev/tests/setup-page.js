@@ -45,4 +45,12 @@ const key = P.getState(P.__props.SECRET).projects[0].key;
 assert.strictEqual(P.planTomorrow(P.__props.SECRET, key, '').planDue, false, 'pinned for tomorrow: no card');
 P.saveSettings(P.__props.SECRET, { eveningHour: '' });
 assert.strictEqual(P.getState(P.__props.SECRET).planDue, false, 'evening off: no card');
+// a copy of the template Sheet: setup uses that Sheet instead of making a new one
+const B = load({ bound: true });
+B.firstRunSetup();
+assert.strictEqual(B.__props.SHEET_ID, 'bound', 'bound copy keeps its data in its own Sheet');
+assert.deepStrictEqual(B.SpreadsheetApp.openById('bound').getSheets().map(s => s.name), ['Sheet1', 'Projects', 'Activity', 'Goals'], 'tabs added, the template\'s own tab kept');
+B.addProject(B.__props.SECRET, 'Learn piano');
+assert.strictEqual(B.getState(B.__props.SECRET).projects[0].name, 'Learn piano', 'works end to end');
+
 console.log('setup-page tests ok');
