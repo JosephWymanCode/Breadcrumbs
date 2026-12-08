@@ -47,6 +47,7 @@ Paste the new files over the old ones (or `npm run deploy`), then **Deploy → M
 You don't have to do anything: projects appear as you work. When you want more:
 
 - **Today** shows up to 3 projects, each with where you left off. Tap **▶ Start 5 min** for a calm focus timer (add a body-doubling link like Focusmate in Settings). Not feeling it? **Not today** swaps in something else, **Snooze** hides a project for 3 days to a month, and the **Energy: Low** switch keeps the day light.
+- **Smarter focus:** today's three are picked from your pins, hard dates in the next week, what you touched recently and what hasn't had a turn in a while. Goals, low energy and the time of day nudge the order (late in the day, projects with a ready next step come first). Each card says in one line why it's there when that isn't obvious.
 - **Steps:** break a project into tiny steps. The next one shows on its card; tick it when done.
 - **Capture:** tap **+** (or press `n`) to jot a thought. It waits in your Inbox until you make it a project, add it to one as a step, or clear it.
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.

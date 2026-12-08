@@ -334,7 +334,7 @@ function getState(k) {
   var day = today_(), e = {};
   try { e = JSON.parse(prop_('ENERGY') || '{}') || {}; } catch (x) {}
   var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
-    { energy: e.date === day ? e.level : 'normal' });
+    { energy: e.date === day ? e.level : 'normal', hour: +Utilities.formatDate(new Date(), tz_(), 'H') });
   v.bodyDoubleUrl = s.bodyDoubleUrl;
   // After the evening push hour, offer "Tomorrow, start with" on Today until something is pinned ahead (the push link can't carry ?plan=).
   v.planDue = s.eveningHour != null && +Utilities.formatDate(new Date(), tz_(), 'HH') >= s.eveningHour &&
