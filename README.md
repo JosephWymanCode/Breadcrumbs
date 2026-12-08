@@ -24,7 +24,7 @@ You need a Google account and a computer (not a phone) for this part. You don't 
 10. **Open it.** Copy the **Web app** URL (it ends in `/exec`), click **Done**, and open that URL in a new tab. Do this straight away, before sharing that URL with anyone: whoever opens it first gets to set it up.
 11. **Press "Set up Breadcrumbs".** It makes your Sheet and shows your **personal link**. Bookmark it, or copy it somewhere safe. That's the link you'll use from now on, and it's private: anyone with it can see your projects.
 
-That's it. The setup page also shows how to put Breadcrumbs on your phone's home screen. Your first projects appear within the hour, and the first morning nudge comes at 7am.
+That's it. The setup page also shows how to put Breadcrumbs on your phone's home screen. Your first projects appear within the hour, and the first morning nudge comes at 7 AM.
 
 **If you use Node and git:** instead of steps 3–7, copy `.clasp.json.example` to `.clasp.json`, put in your script ID (Project Settings → **Script ID**), run `npx @google/clasp@3.4.1 login` once, then `npm run deploy`. It pushes only the app files. Then carry on from step 8.
 
@@ -52,7 +52,7 @@ You don't have to do anything: projects appear as you work. When you want more:
 - **Goals:** give projects a "why" (like 🏡 Home or 💼 Career) in the Goals tab.
 - **Finish:** **Mark finished ✓** celebrates a project and puts it on your Finished shelf. Each project also keeps its trail of recent activity.
 - **Undo:** most actions show an **Undo** button for a few seconds. On a keyboard, `/` finds a project and `?` lists shortcuts.
-- **Rhythms:** a 7am email and push with today's focus, 45-minute focus blocks on your calendar that **keep up with your plan** all day (they list your next steps, move to a free slot, and disappear when you set a project aside), an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.
+- **Rhythms:** a 7 AM email and push with today's focus, 45-minute focus blocks on your calendar that **keep up with your plan** all day (they list your next steps, move to a free slot, and disappear when you set a project aside), an **evening wrap-up** push (open the app after it and Today asks what to start with tomorrow), and a **Sunday review email**.
 - **Settings:** tap the **gear** to change focus times, block length, the morning and evening hours, which nudges you get, GitHub, and to see when each source last worked. It also has your ntfy topic and what the computer agent needs.
 
 ## Troubleshooting
@@ -70,10 +70,10 @@ In the editor, choose `rotateSecret` in the function menu and click **Run**. The
 Breadcrumbs looks for new work once an hour, and only at things you've touched in the last 2 weeks. To check right now: in the editor, choose `hourly` in the function menu at the top and click **Run**. Note that emails and meetings never create projects by themselves; only GitHub repos, Drive folders and computer folders do.
 
 **No push arriving on my phone**
-Pushes come in the morning (7am by default) and, if it's on, in the evening; you can change both under the **gear**. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
+Pushes come in the morning (7 AM by default) and, if it's on, in the evening; you can change both under the **gear**. Check that the topic in the ntfy app matches the one on the setup page exactly (it's also under the **gear** in Breadcrumbs), and that notifications for ntfy are turned on in your phone's settings.
 
 **Calendar focus blocks are missing**
-They're made each morning, only for projects in today's focus, at 10:00, 14:00 and 16:00 by default. If you already have something then, the block moves to the next free time before 9pm (all-day events don't count). After that, Breadcrumbs checks once an hour: pin a project and it gets a block, set one aside or finish it and its upcoming block goes, and a block's text follows your steps. A block you move stays where you put it, and one you delete isn't made again that day. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
+They're made each morning, only for projects in today's focus, at 10 AM, 2 PM and 4 PM by default. If you already have something then, the block moves to the next free time before 9 PM (all-day events don't count). After that, Breadcrumbs checks once an hour: pin a project and it gets a block, set one aside or finish it and its upcoming block goes, and a block's text follows your steps. A block you move stays where you put it, and one you delete isn't made again that day. To change the times or turn blocks off, tap the **gear** in Breadcrumbs.
 
 **Times or "today" are off by some hours**
 Breadcrumbs uses your Google Calendar's time zone, read during setup. Fix it in Google Calendar (**Settings → Time zone**), then in the script editor choose `setup` in the function menu and click **Run** once to pick it up. Also set **Project Settings → Time zone** to match.
@@ -106,7 +106,7 @@ Yes. Open your personal link and add it to your home screen. The setup page show
 | Active / Cooling / Dormant | Touched within 3 days / 3–14 days / more than 14 days. Dormant projects show up in "Going quiet". |
 | Parked | You chose to put it down, so it gets no nudges. Working on it again un-parks it. |
 | Today's focus | Your picks for today first, then the most recently active, then the cooling project closest to going quiet. Max 3. |
-| Evening plan | After your evening hour (default 18:00, set under the **gear**), Today shows "Tomorrow, start with…" until you pick something for tomorrow or tap **Not now**. |
+| Evening plan | After your evening hour (default 6 PM, set under the **gear**), Today shows "Tomorrow, start with…" until you pick something for tomorrow or tap **Not now**. |
 
 Quiet days (advanced): add the Script Property `QUIET_DAYS` (e.g. `Sat,Sun`) to skip pushes and calendar blocks on those days. Emails still come unless you also set `QUIET_EMAIL` to `yes`. A plan made the evening before a quiet day carries over to your next regular day.
 
