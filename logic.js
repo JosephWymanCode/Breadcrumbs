@@ -32,7 +32,7 @@ function cleanSettings(o) {
   if (times.length > 3) bad('Up to 3 focus times, please.');
   times = times.map(function (t) {
     var m = /^(\d{1,2}):(\d{2})$/.exec(t);
-    if (!m || +m[1] > 23 || +m[2] > 59) bad('Focus times look like 09:30.');
+    if (!m || +m[1] > 23 || +m[2] > 59) bad('Focus times look like 9:30 AM.');
     return ('0' + +m[1]).slice(-2) + ':' + m[2];
   });
   var s = {

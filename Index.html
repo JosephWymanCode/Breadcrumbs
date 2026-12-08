@@ -739,6 +739,8 @@ try { PENDING = JSON.parse(localStorage.getItem('bc.timer')); } catch (e) {}
 if (!PENDING || !PENDING.key || !(PENDING.total > 0) || PENDING.rang || Date.now() - (PENDING.endsAt || PENDING.at || 0) > 12 * 36e5) PENDING = null;
 
 function pad(n) { return (n < 10 ? '0' : '') + n; }
+// "14:30" -> "2:30 PM", "07:00" -> "7 AM"
+function clock12(hm) { var h = +hm.slice(0, 2), m = hm.slice(3); return (h % 12 || 12) + (m === '00' ? '' : ':' + m) + (h < 12 ? ' AM' : ' PM'); }
 function remaining() { return T.endsAt ? T.endsAt - Date.now() : T.left; }
 function focusedMs() { return T.total - Math.max(0, remaining()); }
 function saveTimer() {
@@ -909,15 +911,23 @@ function renderSettings() {
   var s = SET, hours = '', t = s.focusTimes.concat(['', '', '']).slice(0, 3);
   var evening = '<option value=""' + (s.eveningHour == null ? ' selected' : '') + '>Off</option>';
   for (var i = 0; i < 24; i++) {
-    hours += '<option value="' + i + '"' + (i === s.morningHour ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>';
-    evening += '<option value="' + i + '"' + (i === s.eveningHour ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>';
+    hours += '<option value="' + i + '"' + (i === s.morningHour ? ' selected' : '') + '>' + clock12(pad(i) + ':00') + '</option>';
+    evening += '<option value="' + i + '"' + (i === s.eveningHour ? ' selected' : '') + '>' + clock12(pad(i) + ':00') + '</option>';
   }
+  // Focus times are 12-hour selects (a type=time input follows the phone's 24-hour setting); values stay "HH:MM".
+  var slots = [];
+  for (var m = 5 * 60; m <= 22 * 60; m += 15) slots.push(pad(Math.floor(m / 60)) + ':' + pad(m % 60));
+  var timeSel = function (v, i) {
+    var opts = (v && slots.indexOf(v) < 0 ? [v] : []).concat(slots).sort();
+    return '<select class="field" name="time" aria-label="Focus time ' + (i + 1) + '"><option value="">Off</option>' +
+      opts.map(function (o) { return '<option value="' + o + '"' + (o === v ? ' selected' : '') + '>' + clock12(o) + '</option>'; }).join('') + '</select>';
+  };
   var sw = function (name, label, hint) { return setRow(label, hint, '<input type="checkbox" name="' + name + '"' + (s[name] ? ' checked' : '') + '>'); };
   var num = function (name, min, max) { return '<input class="field n" type="number" inputmode="numeric" name="' + name + '" min="' + min + '" max="' + max + '" value="' + esc(s[name]) + '">'; };
   $('#settings').innerHTML = '<button class="txt" data-set="close">← Back</button><h1 tabindex="-1">Settings</h1>' +
     section('Focus time') + '<div class="list">' +
-    '<div class="item set"><span class="grow">Focus blocks start at<small>Up to 3. Leave one empty to skip it.</small></span><div class="times">' +
-      t.map(function (v, i) { return '<input class="field" type="time" name="time" value="' + esc(v) + '" aria-label="Focus time ' + (i + 1) + '">'; }).join('') + '</div></div>' +
+    '<div class="item set"><span class="grow">Focus blocks start at<small>Up to 3. Set one to Off to skip it.</small></span><div class="times">' +
+      t.map(timeSel).join('') + '</div></div>' +
     setRow('Block length', '15 to 120 minutes', num('focusMinutes', 15, 120)) +
     setRow('Morning check-in', 'When the email, push and blocks arrive', '<select class="field" name="morningHour">' + hours + '</select>') +
     '<div class="item set"><span class="grow">Work alongside someone<small>Optional link on the focus timer, e.g. https://www.focusmate.com</small></span><div class="wide">' +
