@@ -180,6 +180,7 @@ function seeded(seedFile, opts) {
     const fix = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'time' || k === 'lastTouched' ? t(v) : v]));
     ctx.writeProjects_((seed.projects || []).map(fix));
     ctx.appendRows_('Activity', ctx.ACT_COLS, (seed.activity || []).map(fix));
+    Object.assign(ctx.__props, seed.props || {}); // e.g. LATEST, to show the update banner
   }
   return ctx;
 }

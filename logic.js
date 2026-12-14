@@ -598,6 +598,31 @@ function weeklyText(projects, activity, now, today) {
   };
 }
 
+// Release tags like "v1.10.0" vs this copy's "1.9.2": compared number by number, so 1.10 is newer than 1.9.
+function isNewer(tag, version) {
+  var a = String(tag || '').replace(/^v/i, '').split('.'), b = String(version || '').replace(/^v/i, '').split('.');
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    var d = (parseInt(a[i], 10) || 0) - (parseInt(b[i], 10) || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+// "Report a problem": version, switches and source health only. No project names, steps, tokens or keys.
+function diagnosticText(o) {
+  var s = o.settings || {}, on = function (b) { return b ? 'on' : 'off'; };
+  var lines = ['Breadcrumbs ' + o.version + (o.latest ? ' (newest: ' + o.latest + ')' : ''), 'Time zone: ' + o.tz,
+    'Sources read up to: ' + (o.lastRun || 'never'),
+    'Email ' + on(s.email) + ', push ' + on(s.push) + ', blocks ' + on(s.blocks) + ', AI ideas ' + on(s.aiSteps) +
+      ', GitHub token ' + (o.hasToken ? 'saved' : 'none') + ', evening ' + (s.eveningHour == null ? 'off' : s.eveningHour + ':00'),
+    'Sources:'];
+  ['github', 'drive', 'gmail', 'calendar', 'pc'].forEach(function (id) {
+    var x = (o.status || {})[id];
+    lines.push('  ' + id + ': ' + (!x ? 'not run' : x.ok ? 'ok at ' + x.at : 'failing since ' + x.at + (x.fails ? ' (' + x.fails + ' runs)' : '') + ': ' + x.error));
+  });
+  return lines.join('\n');
+}
+
 function selfTest() {
   var assert = function (c, m) { if (!c) throw new Error('selfTest failed: ' + m); };
   var now = new Date('2026-12-04T12:00:00Z'), ago = function (d) { return new Date(+now - d * DAY_MS).toISOString(); };
@@ -879,8 +904,12 @@ function selfTest() {
   assert(bt.title === '🎯 X' && bt.description === 'Next: s2\nThen: s3\nU\n#bc gh:x', 'block text: ' + bt.description);
   assert(blockText({ key: 'k', name: 'K', steps: [], leftOff: '' }, 'U', '#bc').description === 'Left off: ?\nU\n#bc k', 'no steps: left off');
   assert(cleanSettings(ok).eveningHour === null && cleanSettings(with_({ eveningHour: '18', weekly: true })).eveningHour === 18 && rejects({ eveningHour: 24 }), 'evening hour, blank = off');
+  assert(isNewer('v1.10.0', '1.9.2') && isNewer('1.0.1', '1.0') && !isNewer('v1.0.0', '1.0.0') && !isNewer('v0.9', '1.0.0') && !isNewer('', '1.0.0'), 'version compare');
+  var dg = diagnosticText({ version: '1.0.0', tz: 'Europe/Paris', settings: { email: true, eveningHour: null },
+    status: { drive: { ok: false, at: 'T', error: 'Quota', fails: 2 }, gmail: { ok: true, at: 'T' } } });
+  assert(/drive: failing since T \(2 runs\): Quota/.test(dg) && /gmail: ok at T/.test(dg) && /pc: not run/.test(dg) && /evening off/.test(dg), 'diagnostics: ' + dg);
   return 'selfTest ok';
 }
 
 if (typeof module !== 'undefined' && require.main === module) console.log(selfTest());
-if (typeof module !== 'undefined') module.exports = { addDays: addDays, newActs: newActs, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, selfTest: selfTest };
+if (typeof module !== 'undefined') module.exports = { addDays: addDays, newActs: newActs, pickFocus: pickFocus, configure: configure, cleanSettings: cleanSettings, sessionMinutes: sessionMinutes, applyActivity: applyActivity, buildView: buildView, goalsView: goalsView, goalEmoji: goalEmoji, digestText: digestText, eveningText: eveningText, weeklyText: weeklyText, mergeInto: mergeInto, addManual: addManual, applyInbox: applyInbox, stepsOf: stepsOf, stepAction: stepAction, trailFor: trailFor, blockText: blockText, planBlocks: planBlocks, isNewer: isNewer, diagnosticText: diagnosticText, selfTest: selfTest };

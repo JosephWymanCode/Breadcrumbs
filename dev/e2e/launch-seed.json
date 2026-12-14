@@ -1,0 +1,6 @@
+{
+  "props": { "LATEST": "{\"tag\":\"v1.1.0\",\"url\":\"https://github.com/JosephWymanCode/Breadcrumbs/releases/tag/v1.1.0\"}" },
+  "projects": [
+    { "key": "pc:guitar", "name": "Guitar practice app", "state": "kept", "lastTouched": "-1d", "leftOff": "edited chords.js" }
+  ]
+}
