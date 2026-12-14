@@ -52,6 +52,8 @@ That's it. The setup page also shows how to put Breadcrumbs on your phone's home
 
 ### Updating to a new version
 
+When a new version is out, Breadcrumbs shows **"Breadcrumbs vX is ready"** at the top of Today (it checks GitHub once a day). Tap it for what's new and the steps. Then:
+
 Paste the new files over the old ones (or `npm run deploy`), then **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. Your link stays the same. If you use the computer agent, run its installer again too, so both sides stay in step.
 
 ## Using it
@@ -71,6 +73,8 @@ You don't have to do anything: projects appear as you work. When you want more:
 - **Settings:** tap the **gear** to change focus times, block length, the morning and evening hours, which nudges you get, GitHub, and to see when each source last worked. It also has your ntfy topic and what the computer agent needs.
 
 ## Troubleshooting
+
+Stuck? In Breadcrumbs, tap the **gear → Help → Report a problem**. It shows a short report (version, settings and which sources work, no project names) that you can send as an email or a GitHub issue.
 
 **"Google hasn't verified this app"**
 This is normal for a personal script. Click **Advanced → Go to Breadcrumbs (unsafe) → Allow**. "Unsafe" only means Google hasn't reviewed it. The code is the files you pasted, and it runs only for you.

@@ -78,6 +78,8 @@
   /* buttons */
   .btn { min-height:44px; padding:0 18px; border-radius:14px; border:1px solid var(--line); background:var(--card); font-weight:600; font-size:15px; cursor:pointer; }
   .btn.primary { background:var(--amber); border-color:var(--amber); color:#fff; }
+  a.btn { display:inline-flex; align-items:center; text-decoration:none; color:inherit; }
+  a.btn.primary { color:#fff; }
   .btn.sm { min-height:36px; padding:0 14px; font-size:14px; border-radius:12px; }
   .txt { min-height:36px; padding:0 8px; border:0; background:none; color:var(--mute); font-size:14px; cursor:pointer; }
   .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
@@ -177,7 +179,13 @@
   input.search { width:100%; min-height:44px; margin:6px 0 4px; padding:0 14px; border:1px solid var(--line); border-radius:14px; background:var(--card); font-size:16px; }
   .still .card, .still .list { animation:none; }
   input.search::placeholder { color:var(--faint); }
-  #offline { margin:12px 0 0; padding:8px 12px; border-radius:12px; background:var(--amber-soft); color:var(--amber-ink); font-size:14px; }
+  #offline, .upd { margin:12px 0 0; padding:8px 12px; border-radius:12px; background:var(--amber-soft); color:var(--amber-ink); font-size:14px; }
+  .upd { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .upd a { color:inherit; font-weight:650; }
+  .upd button { margin-left:auto; min-width:36px; min-height:36px; }
+  #report .wide { align-items:flex-start; }
+  #settings small a { color:inherit; }
+  #report textarea { width:100%; font:13px/1.4 ui-monospace, Menlo, Consolas, monospace; resize:vertical; }
   h1:focus, h2:focus { outline:none; }
   dialog { max-width:min(360px, calc(100% - 32px)); padding:18px 20px; border:1px solid var(--line); border-radius:var(--r); background:var(--card); color:var(--ink); box-shadow:0 8px 30px rgba(40,25,10,.14); }
   dialog::backdrop { background:rgba(20,12,5,.35); }
@@ -572,6 +580,9 @@ function render() {
   var date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
   if (TAB === 'today') {
+    if (S.update && updHidden() !== S.update.tag) h += '<div class="upd" role="status"><span>Breadcrumbs ' + esc(S.update.tag) + ' is ready.</span>' +
+      '<a href="' + esc(S.update.url) + '" target="_blank" rel="noopener">What\'s new and how to update ↗</a>' +
+      '<button class="txt" data-upd aria-label="Hide until the next version">✕</button></div>';
     h += '<div class="date">' + esc(date) + '</div><h1 tabindex="-1">' + (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + '</h1>' +
       '<div class="seg" role="group" aria-label="Energy today"><span>Energy</span>' + [['low', 'Low'], ['normal', 'Normal']].map(function (o) {
         return '<button data-energy="' + o[0] + '" aria-pressed="' + (S.energy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
@@ -737,6 +748,7 @@ document.addEventListener('click', function (e) {
   if (ia) { inboxAct(ia.closest('[data-id]').dataset.id, ia.dataset.ia); return; }
   var st = e.target.closest('[data-set]');
   if (st) { e.preventDefault(); settingsAction(st); return; }
+  if (e.target.closest('[data-upd]')) { try { localStorage.setItem('bc-upd-hidden', S.update.tag); } catch (x) {} render(); return; }
   var en = e.target.closest('[data-energy]');
   if (en) { if (en.dataset.energy !== S.energy) call('setEnergy', [en.dataset.energy]); return; }
   if (e.target.closest('[data-cancel]')) { render(); return; }
@@ -920,6 +932,7 @@ function online() { $('#offline').hidden = navigator.onLine !== false; }
 window.addEventListener('online', online); window.addEventListener('offline', online); online();
 // ---------- settings ----------
 var SET = null;
+function updHidden() { try { return localStorage.getItem('bc-upd-hidden'); } catch (e) { return null; } } // hidden per version, per device
 function setRow(label, hint, control) {
   return '<label class="item set"><span class="grow">' + label + (hint ? '<small>' + hint + '</small>' : '') + '</span>' + control + '</label>';
 }
@@ -983,6 +996,9 @@ function renderSettings() {
     section('PC agent') + '<div class="list">' + copyRow('Web app URL', s.execUrl) +
     '<div class="item set" id="secret"><span class="grow">Secret<small>Paste into the PC agent. Keep it private.</small></span><button class="btn sm" data-set="secret">Show</button></div></div>' +
     section('Sources') + '<div class="list">' + [['github', 'GitHub'], ['drive', 'Drive'], ['gmail', 'Gmail'], ['calendar', 'Calendar'], ['pc', 'PC']].map(function (x) { return sourceRow(x[0], x[1]); }).join('') + '</div>' +
+    section('Help') + '<div class="list">' +
+    '<div class="item set" id="report"><span class="grow">Report a problem<small>You see everything that would be sent before you send it. No project names.</small></span><button class="btn sm" data-set="report">Report</button></div>' +
+    '<div class="item"><span class="grow"><small>Breadcrumbs ' + esc(s.version) + ' · <a href="' + esc(s.site) + 'privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="' + esc(s.site) + 'terms.html" target="_blank" rel="noopener">Terms</a></small></span></div></div>' +
     // saved on this device right away, not with the Save button
     section('This device') + '<div class="list">' + setRow('Keyboard shortcuts', 'Single keys like 1, 2, / and n. Press ? for the list.', '<input type="checkbox" id="keys-on"' + (keysOn() ? ' checked' : '') + '>') + '</div>' +
     '<div class="savebar"><button class="btn" data-set="close">Cancel</button><button class="btn primary" data-set="save">Save</button></div>';
@@ -1003,9 +1019,21 @@ function settingsAction(el) {
   if (a === 'cleartoken') setRun('saveSettings', [{ clearToken: true }], 'Token removed');
   if (a === 'clearaikey') setRun('saveSettings', [{ clearAiKey: true }], 'Key removed');
   if (a === 'copy') {
-    var input = el.parentNode.querySelector('input'), ok = function () { toast('Copied'); };
+    var input = el.parentNode.querySelector('input, textarea'), ok = function () { toast('Copied'); };
     var fallback = function () { input.select(); try { document.execCommand('copy'); ok(); } catch (x) { toast('Selected. Copy it from there.'); } };
     if (navigator.clipboard) navigator.clipboard.writeText(input.value).then(ok, fallback); else fallback();
+  }
+  if (a === 'report') {
+    el.disabled = true;
+    google.script.run.withFailureHandler(function (e) { el.disabled = false; toast(String(e.message).replace(/^(Error|Exception): /, '')); }).withSuccessHandler(function (d) {
+      var text = d.text + '\nBrowser: ' + navigator.userAgent, subj = encodeURIComponent('Breadcrumbs problem');
+      var href = d.email ? 'mailto:' + d.email + '?subject=' + subj + '&body=' + encodeURIComponent('What happened:\n\n\n' + text)
+        : d.issues + '?title=' + subj + '&body=' + encodeURIComponent('What happened:\n\n\n```\n' + text + '\n```');
+      $('#report').outerHTML = '<div class="item set" id="report"><span class="grow">Report a problem<small>Say what happened in the ' + (d.email ? 'email' : 'issue') + '. This is everything that goes with it:</small></span>' +
+        '<div class="wide"><textarea class="field" readonly rows="10" aria-label="Report details">' + esc(text) + '</textarea><button class="btn sm" data-set="copy">Copy</button></div>' +
+        '<a class="btn sm primary" href="' + esc(href) + '" target="_blank" rel="noopener">' + (d.email ? 'Email it' : 'Open a GitHub issue') + ' ↗</a></div>';
+      $('#report textarea').focus();
+    }).getDiagnostics(K);
   }
   if (a === 'save') {
     var v = function (n) { return f.querySelector('[name=' + n + ']'); };

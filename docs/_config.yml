@@ -1,0 +1,3 @@
+# GitHub Pages: serves docs/ (Settings → Pages → Deploy from a branch → main, /docs). privacy.md and terms.md become privacy.html and terms.html.
+title: Breadcrumbs
+exclude: [template.md, releasing.md]

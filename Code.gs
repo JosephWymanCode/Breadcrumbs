@@ -1,5 +1,5 @@
 // Breadcrumbs: Apps Script backend. Deploy as a web app and open it to set up (or run setup() once from the editor). See README.
-// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS, BLOCKS_MADE (set by the script); the rest are edited in the app's Settings (see settings_),
+// Script Properties: SHEET_ID, SECRET, NTFY_TOPIC, TZ, LAST_RUN, CURSOR_<source>, PRUNED, STATUS, BLOCKS_MADE, UPDATE_CHECKED, LATEST (set by the script); the rest are edited in the app's Settings (see settings_),
 //   except QUIET_DAYS (e.g. Sat,Sun) and QUIET_EMAIL (yes = no emails on quiet days either), which you set by hand.
 //   ENERGY is set by the app's energy toggle (today's level, resets daily).
 
@@ -8,6 +8,10 @@ var ACT_COLS = ['time', 'source', 'key', 'detail', 'link'];
 var INBOX_COLS = ['id', 'time', 'text', 'state']; // state: 'open' | 'done'
 var GOAL_COLS = ['id', 'name', 'why', 'emoji', 'created'];
 var TAG = '#breadcrumbs'; // marks calendar blocks we create, so they don't count as activity
+var VERSION = '1.0.0'; // bump with each GitHub release (tag v1.0.0); the update banner compares the two. See docs/releasing.md.
+var REPO = 'JosephWymanCode/Breadcrumbs';
+var SITE = 'https://josephwymancode.github.io/Breadcrumbs/'; // homepage, privacy policy and terms (docs/ on GitHub Pages)
+var SUPPORT_EMAIL = ''; // shortcut: empty sends problem reports to GitHub Issues; fill in once the support address exists
 var HOURLY_BUDGET_MS = 4 * 60000; // Apps Script stops a run at 6 minutes; leave room to save
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
@@ -77,6 +81,7 @@ function getSettings(k) {
   s.ntfyTopic = prop_('NTFY_TOPIC') || '';
   s.execUrl = ScriptApp.getService().getUrl();
   s.status = JSON.parse(prop_('STATUS') || '{}');
+  s.version = VERSION; s.site = SITE;
   return s;
 }
 
@@ -232,7 +237,22 @@ function hourly() {
     try { prune_(); props.setProperty('PRUNED', today_()); } catch (e) { console.error('prune: ' + e); } // never block the morning digest
   }
   try { syncBlocks_(); } catch (e) { console.error('blocks: ' + e); } // same: a calendar hiccup never stops the digest
+  if (prop_('UPDATE_CHECKED') !== today_()) {
+    try { checkUpdate_(); props.setProperty('UPDATE_CHECKED', today_()); } catch (e) { console.error('update check: ' + e); } // retried next hour
+  }
 }
+
+// Once a day: the newest GitHub release, kept as LATEST = {tag, url}. Asks anonymously and sends nothing about the user.
+function checkUpdate_() {
+  var r = UrlFetchApp.fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { muteHttpExceptions: true, headers: { Accept: 'application/vnd.github+json' } });
+  if (r.getResponseCode() === 404) return; // no release yet
+  if (r.getResponseCode() !== 200) throw new Error('GitHub ' + r.getResponseCode());
+  var j = JSON.parse(r.getContentText());
+  if (typeof j.tag_name !== 'string' || !/^https:\/\/github\.com\//.test(String(j.html_url))) return; // the page only ever links to GitHub
+  PropertiesService.getScriptProperties().setProperty('LATEST', JSON.stringify({ tag: j.tag_name, url: j.html_url }));
+}
+
+function latest_() { try { return JSON.parse(prop_('LATEST') || 'null'); } catch (e) { return null; } }
 
 function gh_(path) {
   var res = UrlFetchApp.fetch('https://api.github.com' + path, {
@@ -367,10 +387,23 @@ function getState(k) {
   var v = buildView(readRows_('Projects', PROJ_COLS), acts, new Date(), day, readRows_('Inbox', INBOX_COLS), readRows_('Goals', GOAL_COLS),
     { energy: e.date === day ? e.level : 'normal', hour: +Utilities.formatDate(new Date(), tz_(), 'H') });
   v.bodyDoubleUrl = s.bodyDoubleUrl;
+  var up = latest_();
+  v.update = up && isNewer(up.tag, VERSION) ? { version: VERSION, tag: up.tag, url: up.url } : null;
   // After the evening push hour, offer "Tomorrow, start with" on Today until something is pinned ahead (the push link can't carry ?plan=).
   v.planDue = s.eveningHour != null && +Utilities.formatDate(new Date(), tz_(), 'HH') >= s.eveningHour &&
     !v.projects.some(function (p) { return p.focusDate > day; });
   return v;
+}
+
+// "Report a problem": the page shows this text before anything is sent, and the person sends it themselves.
+function getDiagnostics(k) {
+  check_(k);
+  var up = latest_();
+  return {
+    text: diagnosticText({ version: VERSION, latest: up && up.tag, tz: tz_(), lastRun: prop_('LAST_RUN'), settings: settings_(),
+      hasToken: !!prop_('GITHUB_TOKEN'), status: JSON.parse(prop_('STATUS') || '{}') }),
+    email: SUPPORT_EMAIL, issues: 'https://github.com/' + REPO + '/issues/new', site: SITE
+  };
 }
 
 // Focus timer: a finished session counts as activity, so it shows in Done and keeps the project warm.

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breadcrumbs: the planner you never have to fill in</title>
+<meta name="description" content="Breadcrumbs notices what you work on, remembers where you left off, and suggests at most 3 things a day. Built for people with ADHD. Free, and your data stays in your own Google account.">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { --bg:#faf6ef; --card:#fffdf9; --ink:#2b2620; --mute:#6b6259; --line:#ece4d8; --amber:#c4712b; --amber-soft:#f6e6d4; --amber-ink:#8f4f19; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1a17; --card:#27231f; --ink:#f1ebe3; --mute:#a99e91; --line:#37312b; --amber:#e0924f; --amber-soft:#3b2b1d; --amber-ink:#f0b47e; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:920px; margin:0 auto; padding:0 22px; }
+  header { display:flex; align-items:center; gap:8px; padding:22px 0; font-weight:650; color:var(--amber-ink); }
+  header nav { margin-left:auto; display:flex; gap:18px; font-size:16px; font-weight:500; }
+  a { color:var(--amber-ink); }
+  :focus-visible { outline:2px solid var(--amber); outline-offset:2px; border-radius:6px; }
+  .hero { display:grid; grid-template-columns:1.2fr 1fr; gap:40px; align-items:center; padding:28px 0 48px; }
+  h1 { font-size:clamp(34px, 6vw, 52px); line-height:1.08; letter-spacing:-.02em; margin:0 0 16px; }
+  .lede { color:var(--mute); font-size:20px; margin:0 0 26px; }
+  .btn { display:inline-block; padding:14px 22px; border-radius:14px; background:var(--amber); color:#fff; font-weight:650; text-decoration:none; }
+  .btn.ghost { background:none; color:var(--amber-ink); border:1px solid var(--line); margin-left:8px; }
+  .shot { width:100%; max-width:340px; justify-self:center; border-radius:28px; border:1px solid var(--line); box-shadow:0 12px 40px rgba(60,40,20,.12); }
+  h2 { font-size:28px; letter-spacing:-.01em; margin:0 0 18px; }
+  section { padding:40px 0; border-top:1px solid var(--line); }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px; }
+  .card h3 { margin:6px 0 6px; font-size:19px; }
+  .card p { margin:0; color:var(--mute); font-size:16px; }
+  .emoji { font-size:28px; }
+  .private { background:var(--amber-soft); border-radius:18px; padding:26px; border:0; }
+  .private p { margin:0 0 10px; }
+  ul { padding-left:20px; } li { margin:6px 0; }
+  footer { padding:30px 0 50px; color:var(--mute); font-size:15px; border-top:1px solid var(--line); display:flex; gap:18px; flex-wrap:wrap; }
+  @media (max-width:720px) { .hero, .grid { grid-template-columns:1fr; } .shot { max-width:280px; } header nav a.hide { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="4" cy="17" r="3" fill="currentColor"/><circle cx="11" cy="11.5" r="2.3" fill="currentColor" opacity=".7"/><circle cx="17" cy="6" r="1.7" fill="currentColor" opacity=".45"/></svg>
+    Breadcrumbs
+    <nav aria-label="Site"><a class="hide" href="#how">How it works</a><a href="privacy.html">Privacy</a><a href="https://github.com/JosephWymanCode/Breadcrumbs">GitHub</a></nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <h1>The planner you never have to fill in.</h1>
+        <p class="lede">Breadcrumbs notices what you work on, remembers where you left off on each project, and each morning suggests at most 3 things to focus on. Built for people with ADHD, and anyone who'd rather plan less.</p>
+        <a class="btn" href="https://github.com/JosephWymanCode/Breadcrumbs#install-in-about-5-minutes">Try the free beta</a><a class="btn ghost" href="#private">Where your data goes</a>
+      </div>
+      <img class="shot" src="https://raw.githubusercontent.com/JosephWymanCode/Breadcrumbs/main/screenshot-today.png" alt="The Today screen: three focus projects, each with where you left off and a Start 5 min button" width="340">
+    </div>
+
+    <section id="how">
+      <h2>How it works</h2>
+      <div class="grid">
+        <div class="card"><span class="emoji" aria-hidden="true">🧭</span><h3>It finds your projects</h3><p>From the tools you already use, like your calendar, GitHub and the folders on your computer. No lists to set up, nothing to keep up to date.</p></div>
+        <div class="card"><span class="emoji" aria-hidden="true">☀️</span><h3>At most 3 a day</h3><p>A short list each morning, with where you left off and one tiny next step. Start with five minutes.</p></div>
+        <div class="card"><span class="emoji" aria-hidden="true">🌱</span><h3>Nothing is ever overdue</h3><p>Projects just go quiet. Pick one back up or set it aside. No streaks, no red badges, no guilt.</p></div>
+      </div>
+    </section>
+
+    <section id="private" class="private">
+      <h2>Your data stays yours</h2>
+      <p>Breadcrumbs runs inside your own Google account and keeps everything in one Google Sheet that you own. There's no Breadcrumbs server and no account to make, and nobody else can see your projects.</p>
+      <ul>
+        <li>It reads only names, titles and times, never the inside of your files or emails.</li>
+        <li>Nothing is sold, used for ads, or used to train AI.</li>
+        <li>Optional extras, like phone pushes or AI step ideas, stay off until you turn them on.</li>
+      </ul>
+      <p><a href="privacy.html">Read the privacy policy</a>, including how to delete everything.</p>
+    </section>
+
+    <section>
+      <h2>Join the beta</h2>
+      <p>Breadcrumbs is free and in a small private beta. Installing takes about 5 minutes on a computer, and you don't need to know how to code. Something not working? Use <b>Settings → Report a problem</b> in the app, or <a href="https://github.com/JosephWymanCode/Breadcrumbs/issues">open an issue</a>.</p>
+      <a class="btn" href="https://github.com/JosephWymanCode/Breadcrumbs#install-in-about-5-minutes">Install Breadcrumbs</a>
+    </section>
+  </main>
+
+  <footer>
+    <span>Breadcrumbs</span>
+    <a href="privacy.html">Privacy</a>
+    <a href="terms.html">Terms</a>
+    <a href="https://github.com/JosephWymanCode/Breadcrumbs">Source code</a>
+    <span>Not a medical product.</span>
+  </footer>
+</div>
+</body>
+</html>
