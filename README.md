@@ -6,7 +6,7 @@ Breadcrumbs is a planner you never have to fill in. It quietly notices what you 
 
 ![Today screen](screenshot-today.png)
 
-**Demo:** [watch the 40-second video](demo/breadcrumbs-demo.mp4) To re-record it: `npm install && npx playwright install chromium`, put ffmpeg on your PATH, then run `node demo/record.js`.
+**Demo:** [watch the 50-second video](demo/breadcrumbs-demo.mp4) To re-record it: `npm install && npx playwright install chromium`, put ffmpeg on your PATH, then run `node demo/record.js`.
 
 ## Install in about 5 minutes
 

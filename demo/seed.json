@@ -1,0 +1,15 @@
+{
+  "projects": [
+    {"key": "gh:portfolio", "name": "Portfolio website", "state": "kept", "lastTouched": "-0.2d", "leftOff": "commit: new About page", "nextStep": "write two project blurbs", "link": ""},
+    {"key": "drive:guitar", "name": "Learn guitar", "state": "kept", "lastTouched": "-4d", "leftOff": "edited Song list"},
+    {"key": "drive:taxes", "name": "Taxes 2026", "state": "kept", "lastTouched": "-9d", "leftOff": "edited Receipts sheet"},
+    {"key": "drive:novel", "name": "Novel draft", "state": "kept", "lastTouched": "-23d", "leftOff": "edited Chapter 4"},
+    {"key": "drive:kitchen", "name": "Kitchen reno budget", "state": "kept", "lastTouched": "-44d", "leftOff": "edited Quotes sheet"},
+    {"key": "drive:speech", "name": "Wedding speech", "state": "parked", "lastTouched": "-40d"},
+    {"key": "drive:jobs", "name": "Job applications", "state": "detected", "lastTouched": "-0.5d", "leftOff": "edited Cover letter – Acme"}
+  ],
+  "activity": [
+    {"time": "-0.2d", "source": "github", "key": "gh:portfolio", "detail": "commit: new About page"},
+    {"time": "-4d", "source": "drive", "key": "drive:guitar", "detail": "edited Song list"}
+  ]
+}
