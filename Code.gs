@@ -268,6 +268,12 @@ var GH_OVERLAP_MS = 6 * 3600000;
 function github_(since) {
   var user = prop_('GITHUB_USER');
   if (!user || !prop_('GITHUB_TOKEN')) return [];
+  var prTitles = {}; // the events feed no longer carries PR titles (GitHub trimmed its payloads, Oct 2025): one lookup per PR per run
+  var prTitle = function (repo, n) {
+    var k = repo + '#' + n;
+    if (!(k in prTitles)) { try { prTitles[k] = gh_('/repos/' + repo + '/pulls/' + n).title || ''; } catch (x) { prTitles[k] = ''; } }
+    return prTitles[k];
+  };
   return gh_('/users/' + user + '/events?per_page=100').filter(function (e) {
     return +new Date(e.created_at) > +since - GH_OVERLAP_MS;
   }).map(function (e) {
@@ -276,7 +282,11 @@ function github_(since) {
       var c = (pl.commits || []).slice(-1)[0];
       var msg = c ? c.message : pl.head ? (function () { try { return gh_('/repos/' + e.repo.name + '/commits/' + pl.head).commit.message; } catch (x) { return ''; } })() : '';
       detail = msg ? 'commit: ' + msg.split('\n')[0] : 'pushed to ' + String(pl.ref || '').replace('refs/heads/', '');
-    } else if (pl.pull_request) detail = 'PR: ' + pl.pull_request.title;
+    } else if (pl.pull_request) {
+      var n = pl.number || pl.pull_request.number;
+      var title = pl.pull_request.title || (n ? prTitle(e.repo.name, n) : '');
+      detail = title ? 'PR: ' + title : n ? 'PR #' + n : 'PR';
+    }
     else if (pl.issue) detail = 'issue: ' + pl.issue.title;
     return { time: e.created_at, source: 'github', key: 'gh:' + repo.toLowerCase(), name: repo, detail: detail, link: 'https://github.com/' + e.repo.name };
   });

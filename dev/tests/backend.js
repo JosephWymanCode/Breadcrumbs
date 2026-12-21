@@ -67,4 +67,14 @@ G.morning();
 assert.strictEqual(G.__sent.length, 1, 'one digest email');
 assert(G.__fetched.some(f => /ntfy\.sh/.test(f.url)), 'push sent');
 
+// github PR events: the feed has no PR title any more, so it's looked up once per PR; a failed lookup falls back to the number
+G = seeded(require('path').join(__dirname, '..', 'seed.json'));
+const ev = (n, title) => ({ type: 'PullRequestEvent', created_at: new Date().toISOString(), repo: { name: 'me/prs' }, payload: { action: 'opened', number: n, pull_request: title ? { number: n, title } : { number: n } } });
+G.__github = url => (/events/.test(url) ? [ev(7), ev(7), ev(8), ev(9, 'Already titled')] : /pulls\/7$/.test(url) ? { number: 7, title: 'Fix the label' } : null);
+G.__props.GITHUB_USER = 'me'; G.__props.GITHUB_TOKEN = 't';
+const prActs = G.github_(new Date(0)).map(a => a.detail);
+assert.deepStrictEqual(prActs, ['PR: Fix the label', 'PR: Fix the label', 'PR #8', 'PR: Already titled'], 'PR events get a real label: ' + prActs);
+assert.strictEqual(G.__fetched.filter(f => /pulls\/7$/.test(f.url)).length, 1, 'one title lookup per PR per run');
+assert(!G.__fetched.some(f => /pulls\/9$/.test(f.url)), 'no lookup when the event already has a title');
+
 console.log('backend ok');
